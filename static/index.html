@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>GitPilot AI</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='none' stroke='%237c5cff' stroke-width='4'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div class="brand-text">
+          <strong>GitPilot</strong>
+          <span>local-first agent</span>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Main">
+        <button class="nav-item is-active" data-view="chat" type="button"><span class="nav-dot"></span>Chat</button>
+        <button class="nav-item" data-view="repos" type="button"><span class="nav-dot"></span>Repositories</button>
+        <button class="nav-item" data-view="publish" type="button"><span class="nav-dot"></span>Publish</button>
+        <button class="nav-item" data-view="profile" type="button"><span class="nav-dot"></span>Profile</button>
+        <button class="nav-item" data-view="memory" type="button"><span class="nav-dot"></span>Memory</button>
+        <button class="nav-item" data-view="activity" type="button"><span class="nav-dot"></span>Activity</button>
+        <button class="nav-item" data-view="settings" type="button"><span class="nav-dot"></span>Settings</button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="badge-row">
+          <span class="badge" id="badge-provider">llm: —</span>
+          <span class="badge" id="badge-dry-run">dry run</span>
+        </div>
+        <p class="muted tiny">Bound to 127.0.0.1. Keys never leave this machine.</p>
+        <button class="ghost tiny" id="theme-toggle" type="button">Toggle theme</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="view-title">Chat</h1>
+          <p class="muted" id="view-subtitle">Ask for anything across your GitHub account.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" id="status-pill"><span class="pulse"></span> checking…</span>
+        </div>
+      </header>
+
+      <div class="views">
+        <!-- Chat -->
+        <section class="view is-active" id="view-chat">
+          <div class="chat-shell">
+            <div class="chat-log" id="chat-log" aria-live="polite">
+              <div class="empty-state">
+                <span class="brand-mark large"></span>
+                <h2>What should we ship?</h2>
+                <p class="muted">Try “list my repos”, “open an issue for the README typo”, or “publish this folder”.</p>
+                <div class="chips">
+                  <button class="chip" data-prompt="List my 10 most recently updated repositories." type="button">List my repos</button>
+                  <button class="chip" data-prompt="Show open pull requests for my repositories." type="button">Open PRs</button>
+                  <button class="chip" data-prompt="Push my changes to the attached project." type="button">Push my changes</button>
+                  <button class="chip" data-prompt="Refresh the local repository index and summarize it." type="button">Refresh index</button>
+                </div>
+              </div>
+            </div>
+            <div class="pending-card is-hidden" id="pending-card">
+              <div>
+                <strong>Approval required</strong>
+                <p class="muted small" id="pending-summary"></p>
+              </div>
+              <label class="field is-hidden" id="pending-repo-field">
+                <span>Type the repository name to confirm deletion</span>
+                <input type="text" id="pending-repo-name" autocomplete="off" />
+              </label>
+              <div class="row">
+                <button class="btn danger" id="pending-approve" type="button">Approve</button>
+                <button class="btn ghost" id="pending-reject" type="button">Reject</button>
+              </div>
+            </div>
+            <div class="project-strip">
+              <div class="project-chip is-hidden" id="project-chip">
+                <span class="chip-state-dot" id="project-chip-dot" aria-hidden="true"></span>
+                <div class="project-chip-text">
+                  <strong id="project-chip-name"></strong>
+                  <span class="muted tiny" id="project-chip-status"></span>
+                </div>
+                <button class="btn tiny primary" id="project-chip-action" type="button">Publish</button>
+                <button class="icon-btn" id="project-chip-detach" type="button" aria-label="Detach project" title="Detach project">×</button>
+              </div>
+              <div class="project-suggestion is-hidden" id="project-suggestion">
+                <p class="small" id="project-suggestion-text"></p>
+                <div class="row">
+                  <button class="btn tiny" id="project-link-existing" type="button">Link to existing repo</button>
+                  <button class="btn tiny ghost" id="project-create-new" type="button">Create new</button>
+                </div>
+              </div>
+            </div>
+            <form class="chat-form" id="chat-form">
+              <div class="attach-wrap">
+                <button class="attach-btn" id="attach-button" type="button" aria-label="Add a project" aria-haspopup="menu" aria-expanded="false" title="Add project folder">+</button>
+                <div class="attach-menu is-hidden" id="attach-menu" role="menu" aria-label="Add project">
+                  <button type="button" role="menuitem" data-attach-action="folder"><span class="menu-icon" aria-hidden="true">▤</span> Add project folder</button>
+                  <button type="button" role="menuitem" data-attach-action="zip"><span class="menu-icon" aria-hidden="true">⇪</span> Upload zip</button>
+                  <button type="button" role="menuitem" data-attach-action="recent"><span class="menu-icon" aria-hidden="true">◷</span> Recent projects</button>
+                </div>
+                <input type="file" id="attach-zip-input" accept=".zip" class="is-hidden" />
+              </div>
+              <textarea id="chat-input" rows="2" placeholder="Message GitPilot… (Enter to send, Shift+Enter for a new line)" autocomplete="off"></textarea>
+              <button class="btn primary" id="chat-send" type="submit">Send</button>
+            </form>
+            <div class="chat-tools">
+              <button class="ghost tiny" id="chat-clear" type="button">Clear session</button>
+              <span class="muted tiny" id="chat-meta"></span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Repositories -->
+        <section class="view" id="view-repos">
+          <div class="toolbar">
+            <input type="search" id="repos-search" placeholder="Filter repositories by name or description" />
+            <button class="btn ghost" id="index-refresh" type="button">Refresh index</button>
+            <button class="btn ghost" id="repos-reload" type="button">Reload</button>
+          </div>
+          <div class="split">
+            <div class="panel">
+              <div class="panel-head"><h2>Repositories</h2><span class="muted small" id="repos-count">—</span></div>
+              <div class="list" id="repos-list"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h2>Details</h2><span class="muted small" id="repo-detail-name"></span></div>
+              <div class="detail" id="repo-detail"><p class="muted">Select a repository to inspect branches, pull requests, issues, releases, security and webhooks.</p></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Publish -->
+        <section class="view" id="view-publish">
+          <div class="panel">
+            <div class="segmented" role="tablist">
+              <button class="seg is-active" data-mode="auto" type="button">Auto</button>
+              <button class="seg" data-mode="manual" type="button">Manual</button>
+            </div>
+            <p class="muted small">Nothing is pushed until you approve the preview. In Manual mode your values are used exactly as typed.</p>
+
+            <div class="grid two">
+              <label class="field">
+                <span>Local folder path</span>
+                <input type="text" id="publish-folder" placeholder="C:\path\to\project" />
+              </label>
+              <label class="field">
+                <span>…or upload a zip</span>
+                <input type="file" id="publish-file" accept=".zip" />
+              </label>
+            </div>
+
+            <div id="manual-fields" class="is-hidden">
+              <div class="grid two">
+                <label class="field"><span>Repository name</span><input type="text" id="manual-name" maxlength="100" /></label>
+                <label class="field"><span>Visibility</span>
+                  <select id="manual-visibility"><option value="private">Private</option><option value="public">Public</option></select>
+                </label>
+                <label class="field"><span>Default branch</span><input type="text" id="manual-branch" value="main" maxlength="120" /></label>
+                <label class="field"><span>License (SPDX)</span><input type="text" id="manual-license" placeholder="MIT" /></label>
+              </div>
+              <label class="field"><span>Description</span><input type="text" id="manual-description" maxlength="350" /></label>
+              <label class="field"><span>Topics (comma separated)</span><input type="text" id="manual-topics" /></label>
+              <label class="field"><span>README (leave empty to generate)</span><textarea id="manual-readme" rows="4"></textarea></label>
+            </div>
+
+            <div class="row">
+              <button class="btn primary" id="publish-preview" type="button">Build preview</button>
+              <button class="btn ghost" id="publish-upload" type="button">Upload zip</button>
+            </div>
+            <p class="muted tiny" id="publish-source"></p>
+          </div>
+
+          <div class="panel is-hidden" id="preview-panel">
+            <div class="panel-head"><h2>Preview</h2><span class="badge" id="preview-job"></span></div>
+            <div id="preview-body"></div>
+            <div class="row">
+              <button class="btn primary" id="publish-approve" type="button">Approve &amp; publish</button>
+              <label class="check"><input type="checkbox" id="publish-create" checked /> Create repository if missing</label>
+            </div>
+            <p class="muted small" id="publish-result"></p>
+          </div>
+        </section>
+
+        <!-- Profile -->
+        <section class="view" id="view-profile">
+          <div class="toolbar">
+            <button class="btn primary" id="profile-load" type="button">Load profile</button>
+            <button class="btn ghost" id="profile-refresh" type="button">Refetch from GitHub</button>
+          </div>
+          <div id="profile-content"><p class="muted">Loads your cached GitHub snapshot; refetching costs GitHub API calls.</p></div>
+        </section>
+
+        <!-- Memory -->
+        <section class="view" id="view-memory">
+          <div class="grid two">
+            <div class="panel">
+              <div class="panel-head"><h2>Memory</h2><button class="ghost tiny" id="memory-reload" type="button">Reload</button></div>
+              <form class="row" id="memory-form">
+                <input type="text" id="memory-key" placeholder="key (e.g. style.preference)" maxlength="120" required />
+                <input type="text" id="memory-value" placeholder="value" maxlength="8000" required />
+                <button class="btn primary" type="submit">Save</button>
+              </form>
+              <div class="list" id="memory-list"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h2>Search &amp; summaries</h2></div>
+              <form class="row" id="memory-search-form">
+                <input type="search" id="memory-search" placeholder="Search memories, actions, repositories" />
+                <button class="btn ghost" type="submit">Search</button>
+              </form>
+              <div id="memory-search-results" class="detail"></div>
+              <div class="row">
+                <button class="btn ghost" id="summary-daily" type="button">Daily summary</button>
+                <button class="btn ghost" id="summary-weekly" type="button">Weekly summary</button>
+              </div>
+              <div id="summary-out" class="detail"></div>
+              <div id="memory-stats" class="stats"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Activity -->
+        <section class="view" id="view-activity">
+          <div class="toolbar">
+            <input type="search" id="activity-search" placeholder="Filter actions" />
+            <select id="activity-risk">
+              <option value="">All risks</option>
+              <option value="read">Read</option>
+              <option value="write">Write</option>
+              <option value="destructive">Destructive</option>
+            </select>
+            <button class="btn ghost" id="activity-reload" type="button">Reload</button>
+          </div>
+          <div class="split">
+            <div class="panel">
+              <div class="panel-head"><h2>Action history</h2><span class="muted small" id="activity-total">—</span></div>
+              <div class="list" id="activity-list"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h2>Live events</h2><span class="badge" id="events-state">offline</span></div>
+              <div class="event-feed" id="event-feed"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Settings -->
+        <section class="view" id="view-settings">
+          <div class="grid two">
+            <div class="panel">
+              <div class="panel-head"><h2>Runtime</h2></div>
+              <label class="check"><input type="checkbox" id="set-dry-run" /> DRY_RUN — simulate every write</label>
+              <label class="check"><input type="checkbox" id="set-auto-approve" /> AUTO_APPROVE — skip publishing approval</label>
+              <label class="field"><span>Owner name</span><input type="text" id="set-owner-name" maxlength="120" /></label>
+              <label class="field"><span>Owner bio</span><textarea id="set-owner-bio" rows="3" maxlength="1000"></textarea></label>
+              <div class="row">
+                <button class="btn primary" id="settings-save" type="button">Save</button>
+                <button class="btn ghost" id="settings-reload" type="button">Reload</button>
+              </div>
+              <p class="muted tiny">Toggles apply to this process only; restart restores .env values.</p>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Status</h2>
+                <div class="row">
+                  <button class="ghost tiny" id="gemini-test" type="button">Test Gemini</button>
+                  <button class="ghost tiny" id="github-check" type="button">Check GitHub token</button>
+                </div>
+              </div>
+              <div id="settings-status" class="detail"></div>
+              <div id="gemini-test-out" class="detail"></div>
+              <div id="github-check-out" class="detail"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Folder browser modal (browsers cannot reveal real folder paths) -->
+  <div class="modal-backdrop is-hidden" id="folder-modal" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
+    <div class="modal folder-modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="folder-modal-title">Add a project folder</h2>
+          <p class="muted tiny">Pick a folder on this computer. Only folder names are listed — never file contents.</p>
+        </div>
+        <button class="icon-btn" id="folder-close" type="button" aria-label="Close folder browser">×</button>
+      </div>
+      <div class="folder-shortcuts" id="folder-shortcuts"></div>
+      <div class="folder-toolbar">
+        <input type="search" id="folder-search" placeholder="Filter folders in this location" autocomplete="off" />
+        <label class="check tiny"><input type="checkbox" id="folder-hidden" /> Show hidden</label>
+      </div>
+      <div class="folder-crumbs" id="folder-crumbs" aria-label="Current path"></div>
+      <div class="folder-list" id="folder-list" role="listbox" aria-label="Sub-folders"></div>
+      <div class="folder-recent is-hidden" id="folder-recent-wrap">
+        <h3>Recent projects</h3>
+        <div class="folder-list compact" id="folder-recent"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" id="folder-native" type="button">Open native dialog</button>
+        <div class="row">
+          <button class="btn ghost" id="folder-up" type="button">Up</button>
+          <button class="btn primary" id="folder-select" type="button">Select this folder</button>
+        </div>
+      </div>
+      <p class="muted tiny" id="folder-hint"></p>
+    </div>
+  </div>
+
+  <!-- Publish / push preview modal -->
+  <div class="modal-backdrop is-hidden" id="project-modal" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
+    <div class="modal project-modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="project-modal-title">Publish project</h2>
+          <p class="muted tiny" id="project-modal-subtitle"></p>
+        </div>
+        <button class="icon-btn" id="project-modal-close" type="button" aria-label="Close preview">×</button>
+      </div>
+      <div class="modal-body" id="project-modal-body"></div>
+      <div class="modal-foot">
+        <button class="btn ghost" id="project-refresh-plan" type="button">Refresh plan</button>
+        <div class="row">
+          <button class="btn ghost" id="project-unlink" type="button">Unlink folder</button>
+          <button class="btn primary" id="project-approve" type="button">Approve</button>
+        </div>
+      </div>
+      <details class="progress-wrap" id="project-progress-wrap">
+        <summary>Progress log</summary>
+        <pre class="progress-log" id="project-progress"></pre>
+      </details>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script>window.__BASE__ = location.pathname.startsWith("/github") ? "/github" : "";</script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

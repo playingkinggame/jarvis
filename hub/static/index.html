@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#F5F2FA;--card:#fff;--ink:#1A1530;--mute:#6E678A;--line:#E3DEF0;--plum:#3B2A6B;--ok:#1F7A4D;--bad:#B3261E;
+  --ring:conic-gradient(from 200deg,#FEDA75,#FA7E1E,#D62976,#962FBF,#4F5BD5,#FEDA75)}
+@media (prefers-color-scheme:dark){:root{--paper:#13101F;--card:#1D1930;--ink:#F1EDFB;--mute:#9A93B8;--line:#2E2848;--plum:#6B54C4;--ok:#5FD39A;--bad:#FF8A80}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:400 16px/1.5 "Bricolage Grotesque",system-ui,sans-serif;background:var(--paper);color:var(--ink);display:grid;grid-template-columns:250px 1fr;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+[hidden]{display:none!important}
+
+aside{border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:6px;overflow:auto}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:21px;letter-spacing:-.02em;padding:0 8px 14px}
+.ring{width:38px;height:38px;border-radius:50%;background:var(--ring);display:grid;place-items:center;flex:none}
+.ring i{width:30px;height:30px;border-radius:50%;background:var(--paper);display:grid;place-items:center;font-style:normal;font-weight:700;font-size:15px}
+.ring.sm{width:28px;height:28px}.ring.sm i{width:22px;height:22px;font-size:11px}
+.sec{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);padding:14px 10px 4px}
+.nav{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;font-weight:500;width:100%}
+.nav:hover{background:var(--card)} .nav.on{background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
+.nav[disabled]{opacity:.5;cursor:default}.nav[disabled]:hover{background:none}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}.dot.on{background:var(--ok)}
+.nav small{margin-left:auto;color:var(--mute);font-size:12px}
+.badge{margin-left:auto;background:linear-gradient(90deg,#FA7E1E,#D62976,#962FBF);color:#fff;border-radius:999px;font-size:12px;padding:0 8px;min-width:20px;text-align:center}
+.state{margin-top:auto;padding:14px 10px 0;font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:3px}.state b{color:var(--ink);font-weight:500}
+
+main{display:flex;flex-direction:column;min-width:0;height:100vh}
+.top{display:flex;align-items:center;gap:12px;padding:14px clamp(16px,4vw,48px);border-bottom:1px solid var(--line)}
+.top h2{font-size:18px;font-weight:700;letter-spacing:-.02em}
+.top .sp{flex:1}
+.pbtn{all:unset;cursor:pointer;font-size:14px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 14px}.pbtn:hover{border-color:var(--plum)}
+.pbtn.go{background:var(--plum);color:#fff;border-color:var(--plum)}
+a.pbtn{text-decoration:none;color:inherit}
+
+#feed{flex:1;overflow:auto;padding:26px clamp(16px,5vw,64px);display:flex;flex-direction:column;gap:12px}
+.row{max-width:680px;display:flex;flex-direction:column;gap:7px}.row.me{align-self:flex-end;align-items:flex-end}
+.bubble{padding:10px 15px;border-radius:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.me .bubble{background:var(--ink);color:var(--paper);border-bottom-right-radius:6px}
+.ai .bubble{background:var(--card);border:1px solid var(--line);border-bottom-left-radius:6px}
+.via{font-size:12px;color:var(--mute);padding-left:4px}
+.thumb{max-width:240px;width:100%;border-radius:16px;border:1px solid var(--line)}
+.tag{font-size:11px;font-weight:500;padding:1px 9px;border-radius:999px;color:#fff;background:var(--plum);flex:none}
+.step{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px;display:flex;flex-direction:column;gap:5px;min-width:min(340px,100%)}
+.step.fail{border-color:var(--bad)}
+.sh{display:flex;align-items:center;gap:8px;font-weight:500}.sh .st{margin-left:auto;color:var(--ok)}.step.fail .st{color:var(--bad)}
+.ln{font-size:14px;color:var(--mute);overflow-wrap:anywhere}.ln.err{color:var(--bad)}
+.step a{font-size:14px;color:var(--plum)}
+.step .chips{margin-top:2px}.step .try{font-size:13px;padding:5px 11px}
+.step .thumb{max-width:100%}
+.pend{background:var(--card);border:2px solid var(--plum);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;max-width:520px}
+.pend p{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.pend input{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:7px 12px}
+.pend .acts{display:flex;gap:8px}.pend .msg{color:var(--bad);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.try{all:unset;cursor:pointer;border:1px solid var(--line);background:var(--card);padding:7px 14px;border-radius:999px;font-size:14px}.try:hover{border-color:var(--plum)}
+.empty{margin:auto;text-align:center;max-width:460px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.empty h1{font-size:30px;letter-spacing:-.03em;line-height:1.15}.empty p{color:var(--mute)}
+.dots{display:flex;gap:5px;padding:14px 16px}.dots span{width:7px;height:7px;border-radius:50%;background:var(--mute);animation:b 1s infinite}
+.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+@keyframes b{50%{transform:translateY(-4px);opacity:.4}}
+@media (prefers-reduced-motion:reduce){.dots span{animation:none}}
+
+#chip{padding:0 clamp(16px,5vw,64px);display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute)}
+#chip img{width:44px;height:44px;object-fit:cover;border-radius:10px}
+.ftag{font-size:11px;font-weight:700;border:1px solid var(--line);border-radius:10px;padding:14px 8px;background:var(--card);color:var(--ink)}
+#chip button{all:unset;cursor:pointer;padding:4px 8px}
+form{padding:12px clamp(16px,5vw,64px) 20px;display:flex;gap:10px;align-items:flex-end}
+textarea{flex:1;resize:none;max-height:140px;padding:12px 18px;border-radius:24px;border:1px solid var(--line);background:var(--card)}
+#att{all:unset;cursor:pointer;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none}
+#att:hover{border-color:var(--plum)}#att svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:1.8}
+#go{all:unset;cursor:pointer;width:46px;height:46px;border-radius:50%;background:var(--ring);display:grid;place-items:center;flex:none}
+#go:disabled{opacity:.4;cursor:default}#go svg{width:20px;height:20px;fill:#fff}
+
+#att[aria-expanded="true"]{border-color:var(--plum)}
+.awrap{position:relative;flex:none}
+.amenu{position:absolute;bottom:56px;left:0;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 12px 30px rgba(20,10,50,.16);display:flex;flex-direction:column;gap:2px;min-width:260px}
+.amenu button{all:unset;box-sizing:border-box;cursor:pointer;padding:9px 12px;border-radius:10px;font-size:14px;white-space:nowrap}
+.amenu button:hover{background:var(--paper)}
+.pchip{margin:0 clamp(16px,5vw,64px) 6px;display:flex;align-items:center;gap:8px;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:7px 12px;width:fit-content;max-width:calc(100% - 2 * clamp(16px, 5vw, 64px))}
+.pchip b{font-weight:500;overflow-wrap:anywhere}.pchip .ps{color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+.pchip .x{all:unset;cursor:pointer;color:var(--mute);padding:0 4px;margin-left:4px}.pchip .x:hover{color:var(--bad)}
+#psugg{padding:0 clamp(16px,5vw,64px);margin-bottom:6px}
+.modal{position:fixed;inset:0;z-index:50;background:rgba(15,10,30,.45);display:grid;place-items:center;padding:20px}
+.sheet{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;width:min(640px,100%);max-height:86vh;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.mhead{display:flex;align-items:center;gap:10px}.mhead h3{font-size:17px;font-weight:700}
+.mhead .x{all:unset;margin-left:auto;cursor:pointer;padding:2px 6px;color:var(--mute)}.mhead .x:hover{color:var(--bad)}
+.fshort{display:flex;flex-wrap:wrap;gap:6px}
+.fshort .shortcut{all:unset;cursor:pointer;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:4px 11px;background:var(--paper)}
+.fshort .shortcut:hover{border-color:var(--plum)}
+.mrow{display:flex;align-items:center;gap:8px}.mrow .grow{flex:1}
+#fhint{text-align:right;overflow-wrap:anywhere}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;font-size:13px;color:var(--mute);min-height:24px}
+.crumbs .crumb{all:unset;cursor:pointer;padding:2px 5px;border-radius:8px}.crumbs .crumb:hover{background:var(--paper);color:var(--ink)}
+.flist{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:280px;min-height:72px;padding:4px;display:flex;flex-direction:column}
+.frow{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;width:100%;font-size:14px}
+.frow:hover{background:var(--paper)}.frow .fname{overflow-wrap:anywhere}.frow .fb{margin-left:auto;display:flex;gap:4px}
+.mini{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:0 7px;color:var(--mute)}
+.fempty{color:var(--mute);font-size:13px;padding:10px}
+.mfoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.mfoot .grow{flex:1}
+.muted{color:var(--mute)}.small{font-size:13px}
+#fselect:disabled{opacity:.5;cursor:default}
+
+#frames{flex:1;position:relative}
+#frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--paper)}
+#v-act{overflow:auto}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:28px;padding:20px clamp(16px,4vw,48px) 40px;align-items:start}
+.stack{display:grid;gap:16px;align-content:start}
+@media(max-width:900px){.cols{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:6px 6px}
+.card h3{font-size:14px;font-weight:500;color:var(--mute);padding:10px 12px 4px}
+.item{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-radius:12px}.item:hover{background:var(--paper)}
+.item .when{font-size:12px;color:var(--mute);width:84px;flex:none;padding-top:3px}.item .what{flex:1;min-width:0;overflow-wrap:anywhere}.item .what small{display:block;color:var(--mute)}
+.item.fail .what{color:var(--bad)}
+.item button{all:unset;cursor:pointer;color:var(--mute);padding:0 6px}.item button:hover{color:var(--bad)}
+.none{color:var(--mute);font-size:14px;padding:10px 12px}
+@media(max-width:760px){body{grid-template-columns:1fr}aside{display:none}}
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><span class="ring"><i>J</i></span>JARVIS</div>
+  <button class="nav on" data-v="home" type="button">Chat with JARVIS</button>
+  <div class="sec">Apps</div>
+  <div id="apps"></div>
+  <div class="sec">Overview</div>
+  <button class="nav" data-v="activity" type="button">Activity &amp; memory</button>
+  <div class="state" id="state"></div>
+</aside>
+
+<main id="v-home">
+  <div class="top"><h2>JARVIS</h2><span class="sp"></span><button class="pbtn" id="newchat" type="button">New chat</button></div>
+  <div id="feed"></div>
+  <div id="chip" hidden></div>
+  <div id="projchip" class="pchip" hidden><b id="pname"></b><span class="ps" id="pstat"></span><button class="x" id="pdetach" type="button" aria-label="Detach project">✕</button></div>
+  <div id="psugg" class="chips" hidden></div>
+  <form id="f">
+    <input type="file" id="file" accept="image/*,video/*,audio/*,.pdf" multiple hidden>
+    <input type="file" id="zipfile" accept=".zip,application/zip" hidden>
+    <div class="awrap">
+      <button type="button" id="att" aria-label="Attach files or a project" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <div id="attach-menu" class="amenu" hidden role="menu">
+        <button type="button" role="menuitem" data-act="media">Attach images / video / audio / PDF</button>
+        <button type="button" role="menuitem" data-act="folder">Attach project folder</button>
+        <button type="button" role="menuitem" data-act="zip">Upload project .zip</button>
+      </div>
+    </div>
+    <textarea id="in" rows="1" placeholder="Tell JARVIS what to do…" aria-label="Message JARVIS"></textarea>
+    <button id="go" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M3 11.3 20.5 3.6c.8-.3 1.5.4 1.2 1.2L14 21.5c-.4.9-1.7.8-1.9-.2l-1.3-6.1-6.1-1.3c-1-.2-1.1-1.5-.2-1.9z"/></svg></button>
+  </form>
+</main>
+
+<div id="fmodal" class="modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ftitle">
+    <div class="mhead"><h3 id="ftitle">Attach a project folder</h3><button class="x" id="fclose" type="button" aria-label="Close">✕</button></div>
+    <div class="fshort" id="fshort"></div>
+    <div class="mrow"><button class="pbtn" id="fnative" type="button">Open native folder dialog</button><span class="grow"></span><span class="muted small" id="fhint"></span></div>
+    <div class="crumbs" id="fcrumb"></div>
+    <div class="flist" id="flist"></div>
+    <div class="mfoot"><button class="pbtn go" id="fselect" type="button" disabled>Select this folder</button><span class="muted small">Only folders inside ALLOWED_ROOTS can be attached. File contents are never read here.</span></div>
+    <div id="frecentwrap" hidden><div class="sec">Recent projects</div><div class="flist" id="frecent"></div></div>
+  </div>
+</div>
+
+<main id="v-app" hidden>
+  <div class="top"><span class="ring sm"><i id="appi">@</i></span><h2 id="appname"></h2><span class="sp"></span>
+    <button class="pbtn" id="askj" type="button">Ask JARVIS</button><a class="pbtn" id="appopen" target="_blank" rel="noopener">Open in new tab</a></div>
+  <div id="frames"></div>
+</main>
+
+<main id="v-act" hidden>
+  <div class="top"><h2>Activity &amp; memory</h2><span class="sp"></span><button class="pbtn" id="refresh" type="button">Refresh</button></div>
+  <div class="cols">
+    <div class="card"><h3>What JARVIS did, across all apps</h3><div id="timeline"></div></div>
+    <div class="stack">
+      <div class="card"><h3>What JARVIS remembers</h3><div id="facts"></div></div>
+      <div class="card"><h3>People across apps</h3><div id="people"></div></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const el=(t,c,x)=>{const e=document.createElement(t); if(c)e.className=c; if(x!=null)e.textContent=x; return e};
+const COLORS={instagram:'#D62976',github:'#7c5cff'}, LABEL={instagram:'Instagram',github:'GitHub'};
+const rid=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
+let sid=localStorage.getItem('jarvis_sid')||rid(); localStorage.setItem('jarvis_sid',sid);
+let hist=[], pending=[], apps=[], owner='', busy=false, view='home'; const frames={};
+
+/* ---------- navigation ---------- */
+function show(v){
+  view=v; location.hash=v;
+  $('#v-home').hidden=v!=='home'; $('#v-act').hidden=v!=='activity'; $('#v-app').hidden=!apps.some(a=>a.id===v&&!a.soon);
+  document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('on',(b.dataset.v||b.dataset.app)===v));
+  const app=apps.find(a=>a.id===v);
+  if(app&&!app.soon){
+    $('#appname').textContent=app.label; $('#appi').textContent=app.label[0]; $('#appopen').href=app.path;
+    if(!frames[v]){const f=document.createElement('iframe'); f.src=app.path; f.title=app.label; $('#frames').append(f); frames[v]=f}
+    Object.entries(frames).forEach(([k,f])=>f.hidden=k!==v);
+  }
+  if(v==='home') $('#in').focus(); if(v==='activity') loadActivity();
+}
+document.querySelectorAll('.nav[data-v]').forEach(b=>b.onclick=()=>show(b.dataset.v));
+$('#askj').onclick=()=>show('home');
+
+async function loadStatus(){
+  try{
+    const s=await (await fetch('/api/hub/status')).json(); apps=s.apps; owner=s.owner;
+    const box=$('#apps'); box.replaceChildren();
+    apps.filter(a=>a.nav!==false).forEach(a=>{const b=el('button','nav'+(view===a.id?' on':'')); b.type='button'; b.dataset.app=a.id;
+      if(a.soon){b.disabled=true; b.append(el('span','dot'),el('span','',a.label),el('small','','soon'))}
+      else{b.append(el('span','dot'+(a.connected?' on':'')),el('span','',a.label)); if(a.badge) b.append(el('span','badge',a.badge)); else if(a.detail) b.append(el('small','',a.detail)); b.onclick=()=>show(a.id)}
+      box.append(b)});
+    const st=$('#state'); st.replaceChildren();
+    [['Models',s.providers.filter(p=>p.ready).map(p=>p.name).join(' → ')||'no keys'],['Mode',s.dry_run?'test run (nothing changes)':'live']].forEach(([k,v])=>{const d=el('div'); d.append(k+': ',el('b','',v)); st.append(d)});
+    if(!$('#feed').children.length) renderEmpty();
+  }catch{}
+}
+
+/* ---------- chat ---------- */
+function add(role,node){const e=$('.empty'); if(e) e.remove(); const r=el('div','row '+role); r.append(node); $('#feed').append(r); $('#feed').scrollTop=$('#feed').scrollHeight; return r}
+function renderEmpty(){
+  const w=el('div','empty'), ring=el('span','ring'); ring.style.cssText='width:64px;height:64px'; const i=el('i','','J'); i.style.cssText='width:54px;height:54px;font-size:22px'; ring.append(i);
+  w.append(ring,el('h1','','What should I do'+(owner&&owner!=='the owner'?', '+owner:'')+'?'),el('p','','I run Instagram and GitHub for you. Ask in plain words, or open an app from the sidebar.'));
+  const c=el('div','chips'); ['What did you do today?','Show my GitHub repos','Check my Instagram DMs','Post a photo on Instagram and tell me when it is live'].forEach(t=>{const b=el('button','try',t); b.type='button'; b.dataset.t=t; c.append(b)});
+  w.append(c); $('#feed').append(w);
+}
+function attNode(a){
+  if(a.kind==='image'){const im=el('img','thumb'); im.src=a.url; im.alt=''; return im}
+  if(a.kind==='video'){const v=el('video','thumb'); v.src=a.url; v.controls=true; v.preload='metadata'; v.muted=true; return v}
+  return el('div','via',a.filename+' ('+a.kind+')')}
+function stepCard(s){
+  const c=el('div','step'+(s.ok?'':' fail')), h=el('div','sh'), t=el('span','tag',LABEL[s.plugin]||s.plugin); t.style.background=COLORS[s.plugin]||'var(--plum)';
+  h.append(t,el('span','',s.title),el('span','st',s.ok?'✓':'✕')); c.append(h);
+  (s.media||[]).forEach(m=>{if(/\.(mp4|mov|m4v)$/i.test(m)){const v=el('video','thumb'); v.src=m; v.controls=true; v.preload='metadata'; v.muted=true; c.append(v)} else {const im=el('img','thumb'); im.src=m; im.alt=''; c.append(im)}});
+  (s.lines||[]).forEach(l=>{if(l) c.append(el('div','ln',l))});
+  if(s.error) c.append(el('div','ln err',s.error)); if(s.note) c.append(el('div','ln',s.note));
+  if((s.choices||[]).length){const w=el('div','chips'); s.choices.forEach(ch=>{const b=el('button','try',ch.label||'Open'); b.type='button';
+    b.onclick=()=>cardAction(ch.payload); w.append(b)}); c.append(w)}
+  if(s.url){const a=el('a','','Open'); a.href=s.url; a.target='_blank'; a.rel='noopener'; c.append(a)}
+  return c}
+function pendingCard(p){
+  const c=el('div','pend'); c.append(el('b','','Approval needed'),el('p','',p.summary));
+  if(p.preview){const im=el('img','thumb'); im.src=p.preview; im.alt='Poster preview'; c.append(im)}
+  let inp=null; if(p.needs_repo_name){inp=el('input'); inp.placeholder='Type the repository name to confirm ('+(p.repo||'')+')'; inp.setAttribute('aria-label','Repository name'); c.append(inp)}
+  const acts=el('div','acts'), msg=el('div','msg'), yes=el('button','pbtn go','Approve'), no=el('button','pbtn','Reject'); yes.type=no.type='button';
+  const decide=async ok=>{yes.disabled=no.disabled=true; msg.textContent='';
+    try{const r=await fetch('/api/hub/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:p.session_id,id:p.id,approve:ok,repo_name:inp?inp.value:null})});
+      const d=await r.json(); if(!r.ok) throw new Error(d.detail||'Failed');
+      acts.replaceChildren(el('span','via',ok?'Approved':'Rejected')); if(inp) inp.remove(); showResult(d); refreshProj()}
+    catch(e){msg.textContent=e.message; yes.disabled=no.disabled=false}};
+  yes.onclick=()=>decide(true); no.onclick=()=>decide(false); acts.append(yes,no);
+  if(p.plugin==='github'&&/publish|push/i.test(p.tool||'')){const open=el('button','pbtn','Open full Publish page'); open.type='button'; open.onclick=()=>show('github'); acts.append(open)}
+  c.append(acts,msg); return c}
+/* Image markdown from a model reply becomes a real preview card, never raw text. */
+function splitImages(text){
+  const media=[];
+  const out=String(text||'').replace(/!\[[^\]]*\]\(([^)\s]+)\)/g,(_m,url)=>{media.push(url); return ''}).replace(/\n{3,}/g,'\n\n').trim();
+  return {text:out,media};
+}
+/* A card button posts straight to the hub: no model, no tokens, no lost poster. */
+async function cardAction(payload){
+  if(!payload) return;
+  if(payload.action==='text'){ $('#in').value=payload.text||''; $('#in').focus(); return }
+  if(payload.action==='schedule'&&!payload.when){
+    const when=prompt('When should I post it? (YYYY-MM-DD HH:MM)');
+    if(!when) return; payload=Object.assign({},payload,{when});
+  }
+  if(payload.action==='dm'&&!payload.username){ $('#in').value='send this poster to '; $('#in').focus(); return }
+  const body=Object.assign({session_id:sid},payload);
+  const t=add('ai',el('div','bubble dots')); t.firstChild.innerHTML='<span></span><span></span><span></span>';
+  try{const r=await fetch('/api/hub/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json(); t.remove(); if(!r.ok) throw new Error(d.detail||'That action failed'); showResult(d)}
+  catch(e){t.remove(); add('ai',el('div','bubble','Something went wrong: '+e.message))}
+}
+function showResult(d){
+  (d.steps||[]).forEach(s=>add('ai',stepCard(s)));
+  const reply=splitImages(d.reply||'');
+  if(reply.media.length) add('ai',stepCard({plugin:d.plugin||'instagram',title:'Preview',ok:true,media:reply.media}));
+  if(reply.text){const r=add('ai',el('div','bubble',reply.text)); const who=d.plugin?('via '+(LABEL[d.plugin]||d.plugin)):(d.mode==='supervisor'?'via JARVIS':''); if(who) r.append(el('div','via',who)); hist.push({role:'assistant',content:reply.text})}
+  if(d.pending) add('ai',pendingCard(d.pending));
+  if(d.suggestions&&d.suggestions.length){const w=el('div','chips'); d.suggestions.forEach(s=>{const b=el('button','try',s); b.type='button'; b.dataset.t=s; w.append(b)}); add('ai',w)}
+  if((d.steps||[]).some(s=>/publish|push|link/i.test(s.tool||''))) refreshProj();
+  loadStatus()}
+async function send(text){
+  if(busy) return; busy=true; $('#go').disabled=true;
+  const att=pending.slice(); pending=[]; showChip();
+  hist.push({role:'user',content:text+(att.length?'\n[Attached: '+att.map(a=>a.filename+' ('+a.kind+')').join(', ')+']':'')});
+  att.forEach(a=>add('me',attNode(a))); add('me',el('div','bubble',text));
+  const t=add('ai',el('div','bubble dots')); t.firstChild.innerHTML='<span></span><span></span><span></span>';
+  try{const r=await fetch('/api/hub/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:hist,session_id:sid,project_path:projPath()})});
+    const d=await r.json(); t.remove(); if(!r.ok) throw new Error(d.detail||'Request failed');
+    sid=d.session_id; localStorage.setItem('jarvis_sid',sid); showResult(d)}
+  catch(e){t.remove(); add('ai',el('div','bubble','Something went wrong: '+e.message))}
+  busy=false; $('#go').disabled=false; $('#in').focus()}
+$('#f').addEventListener('submit',e=>{e.preventDefault(); const v=$('#in').value.trim(); if(!v&&!pending.length) return; $('#in').value=''; $('#in').style.height='auto'; send(v||'Here are the files.')});
+$('#in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault(); $('#f').requestSubmit()}});
+$('#in').addEventListener('input',()=>{const i=$('#in'); i.style.height='auto'; i.style.height=i.scrollHeight+'px'});
+document.addEventListener('click',e=>{const t=e.target.closest('.try'); if(t){$('#in').value=t.dataset.t; $('#in').focus()}});
+$('#newchat').onclick=async()=>{await fetch('/api/hub/history',{method:'DELETE'}); hist=[]; sid=rid(); localStorage.setItem('jarvis_sid',sid); $('#feed').replaceChildren(); renderEmpty()};
+
+/* ---------- attachments (go to the Instagram uploader) ---------- */
+function showChip(){const c=$('#chip'); c.hidden=!pending.length; c.replaceChildren();
+  pending.forEach((a,i)=>{const w=el('span'); if(a.kind==='image'){const im=el('img'); im.src=a.url; im.alt=''; w.append(im)} else w.append(el('span','ftag',a.kind.toUpperCase()));
+    const x=el('button','','✕'); x.type='button'; x.setAttribute('aria-label','Remove file'); x.onclick=()=>{pending.splice(i,1); showChip()}; w.append(x); c.append(w)});
+  if(pending.length) c.append(el('span','',pending.length+(pending.length===1?' file':' files')+' attached'))}
+/* ---------- "+" menu: media, local project folder, project zip ---------- */
+const PKEY='jarvis.project.v1';
+let proj=null, fdir=null;
+
+function projPath(){return proj&&proj.kind==='folder'&&proj.path?proj.path:null}
+function saveProj(){try{
+  if(proj) localStorage.setItem(PKEY,JSON.stringify({kind:proj.kind,path:proj.path||null,uploadId:proj.uploadId||null,name:proj.name||null}));
+  else localStorage.removeItem(PKEY)}catch{}}
+function loadProj(){try{proj=JSON.parse(localStorage.getItem(PKEY)||'null')}catch{proj=null}}
+function setProj(next){proj=next; saveProj(); renderProj()}
+
+function projStatus(p){
+  if(p.kind==='upload') return 'Uploaded archive · ready to publish';
+  const repo=p.repo||{}, full=repo.owner&&repo.name?repo.owner+'/'+repo.name:'';
+  if(p.state==='new'){const stack=(p.detected_stack||[]).slice(0,3).join(', '); return (p.is_git_repo?'Git repository':'Not on GitHub yet')+(stack?' · '+stack:'')}
+  if(p.state==='linked_clean') return full+' · up to date';
+  if(p.state==='linked_dirty') return full+' · '+(Array.isArray(p.changed)?p.changed.length:0)+' changed';
+  if(p.state==='linked_behind') return full+' · behind by '+p.behind;
+  if(p.state==='diverged') return full+' · diverged ('+p.ahead+' ahead / '+p.behind+' behind)';
+  return p.state||'';
+}
+
+function renderProj(){
+  const chip=$('#projchip'), sugg=$('#psugg');
+  chip.hidden=!proj; sugg.hidden=!proj; sugg.replaceChildren();
+  if(!proj) return;
+  $('#pname').textContent=proj.name||'project'; $('#pstat').textContent=projStatus(proj);
+  ['Push my changes','Publish this folder as a new repo'].forEach(t=>{const b=el('button','try',t); b.type='button'; b.dataset.t=t; sugg.append(b)});
+}
+
+async function attachProj(path){
+  const r=await fetch('/github/api/projects/attach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
+  const d=await r.json(); if(!r.ok) throw new Error(d.detail||'Could not attach that folder');
+  setProj({...d,kind:'folder',projectId:d.project_id,path:d.path});
+  return d;
+}
+async function refreshProj(){if(!projPath()) return; try{await attachProj(projPath())}catch{}}
+async function restoreProj(){
+  loadProj();
+  if(proj&&proj.kind==='folder'&&proj.path){try{await attachProj(proj.path)}catch{setProj(null); return}}
+  renderProj();
+}
+$('#pdetach').onclick=()=>setProj(null);
+
+function menuOpen(open){const m=$('#attach-menu'); if(!m) return; m.hidden=!open; $('#att').setAttribute('aria-expanded',String(open)); if(open) m.querySelector('button')?.focus()}
+$('#att').onclick=e=>{e.stopPropagation(); menuOpen($('#attach-menu').hidden)};
+document.addEventListener('click',e=>{if(!e.target.closest('.awrap')) menuOpen(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){menuOpen(false); $('#fmodal').hidden=true}});
+$('#attach-menu').addEventListener('click',e=>{const b=e.target.closest('button[data-act]'); if(!b) return; menuOpen(false);
+  if(b.dataset.act==='media') $('#file').click();
+  else if(b.dataset.act==='zip') $('#zipfile').click();
+  else openFolder()});
+
+function folderHint(text,bad){const h=$('#fhint'); h.textContent=text||''; h.style.color=bad?'var(--bad)':''}
+function openFolder(){
+  menuOpen(false); $('#fmodal').hidden=false; folderHint(''); $('#frecentwrap').hidden=true;
+  loadRoots().then(()=>{loadDir(fdir&&fdir.path?fdir.path:null); loadRecent()});
+  setTimeout(()=>$('#fselect').focus(),40);
+}
+$('#fclose').onclick=()=>{$('#fmodal').hidden=true};
+$('#fmodal').addEventListener('click',e=>{if(e.target===$('#fmodal')) $('#fmodal').hidden=true});
+
+async function loadRoots(){
+  try{const d=await (await fetch('/github/api/fs/roots')).json(), box=$('#fshort'); box.replaceChildren();
+    (d.items||[]).forEach(it=>{const b=el('button','shortcut',it.name); b.type='button'; b.title=it.path; b.onclick=()=>loadDir(it.path); box.append(b)});
+    $('#fnative').hidden=!d.native_dialog;
+  }catch(e){folderHint(e.message,true)}
+}
+
+async function loadDir(path){
+  const box=$('#flist'); box.replaceChildren(el('div','fempty','Loading folders…')); $('#fselect').disabled=true;
+  try{const d=await (await fetch('/github/api/fs/list?path='+encodeURIComponent(path||'')+'&limit=500')).json();
+    if(!d.path) throw new Error(d.detail||'Could not list that folder');
+    fdir=d; renderCrumbs(d.path); box.replaceChildren();
+    if(!(d.items||[]).length) box.append(el('div','fempty','No sub-folders here. Use “Select this folder” to attach it.'));
+    (d.items||[]).forEach(it=>{const b=el('button','frow'); b.type='button'; b.title=it.path; b.onclick=()=>loadDir(it.path);
+      b.append(el('span','','▸'),el('span','fname',it.name)); const badges=el('span','fb');
+      if(it.is_git_repo) badges.append(el('span','mini','git'));
+      if(it.has_github_origin) badges.append(el('span','mini','GitHub')); b.append(badges); box.append(b)});
+    $('#fselect').disabled=false;
+    folderHint(d.truncated?'Showing the first 500 folders here.':'');
+  }catch(e){box.replaceChildren(el('div','fempty',e.message)); folderHint(e.message,true)}
+}
+
+function renderCrumbs(path){
+  const box=$('#fcrumb'); box.replaceChildren();
+  const crumb=(label,target)=>{const b=el('button','crumb',label); b.type='button'; b.onclick=()=>loadDir(target); box.append(b)};
+  const sep=()=>box.append(el('span','sep','›'));
+  if(/^[A-Za-z]:[\\/]/.test(path)){
+    const drive=path.slice(0,2)+'\\'; crumb(drive,drive); let acc=drive.slice(0,2);
+    path.slice(3).split(/[\\/]+/).filter(Boolean).forEach(part=>{acc=acc+'\\'+part; sep(); crumb(part,acc)});
+    return;
+  }
+  crumb('/','/'); let acc='';
+  path.split('/').filter(Boolean).forEach(part=>{acc+='/'+part; sep(); crumb(part,acc)});
+}
+
+async function loadRecent(){
+  try{const d=await (await fetch('/github/api/projects/recent?limit=20')).json();
+    const box=$('#frecent'); $('#frecentwrap').hidden=!(d.items||[]).length; box.replaceChildren();
+    (d.items||[]).forEach(it=>{const b=el('button','frow'); b.type='button'; b.title=it.local_path; b.onclick=()=>pick(it.local_path);
+      b.append(el('span','','◷'),el('span','fname',it.name+' ')); const badges=el('span','fb'); badges.append(el('span','mini','linked')); b.append(badges); box.append(b)});
+  }catch(e){folderHint(e.message,true)}
+}
+
+$('#fnative').onclick=async()=>{
+  const b=$('#fnative'), label=b.textContent; b.disabled=true; b.textContent='Opening…';
+  try{const r=await fetch('/github/api/fs/native-dialog',{method:'POST'}), d=await r.json(); if(!r.ok) throw new Error(d.detail||'The native dialog is unavailable');
+    if(!d.path) folderHint(d.reason||'No folder was selected.',!d.available); else await pick(d.path);
+  }catch(e){folderHint(e.message,true)}
+  finally{b.disabled=false; b.textContent=label}
+};
+$('#fselect').onclick=()=>{if(fdir&&fdir.path) pick(fdir.path)};
+
+async function pick(path){
+  folderHint('Attaching…');
+  try{await attachProj(path); $('#fmodal').hidden=true; folderHint('')}
+  catch(e){folderHint(e.message,true)}
+}
+
+$('#zipfile').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{const fd=new FormData(); fd.append('file',f);
+    const r=await fetch('/github/api/upload',{method:'POST',body:fd}), d=await r.json();
+    if(!r.ok) throw new Error(d.detail||'Upload failed');
+    setProj({kind:'upload',uploadId:d.upload_id,name:d.filename,state:'new',path:null,projectId:null,repo:null,changed:[],blocked:[],warnings:[],suggestion:null,link_id:null});
+    $('#fmodal').hidden=true;
+  }catch(err){alert('Could not upload '+f.name+': '+err.message)}
+};
+
+$('#file').onchange=async e=>{for(const f of e.target.files){const fd=new FormData(); fd.append('file',f);
+  try{const r=await fetch('/insta/api/upload',{method:'POST',body:fd}); if(!r.ok) throw 0; const d=await r.json(); d.url='/insta'+d.url; pending.push(d); showChip()}catch{alert('Could not upload '+f.name)}} e.target.value=''};
+
+/* ---------- activity + memory ---------- */
+const ago=t=>{const s=Math.max(0,Date.now()/1000-t); return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
+async function loadActivity(){
+  try{
+    const acts=await (await fetch('/api/hub/activity?limit=50')).json(), tl=$('#timeline'); tl.replaceChildren();
+    if(!acts.length) tl.append(el('div','none','Nothing yet. Ask JARVIS to do something.'));
+    acts.forEach(a=>{const r=el('div','item'+(a.ok?'':' fail')), w=el('div','what'), t=el('span','tag',LABEL[a.plugin]||a.plugin); t.style.background=COLORS[a.plugin]||'var(--plum)';
+      w.append(el('span','',a.title)); if(a.detail) w.append(el('small','',a.detail.slice(0,160))); r.append(el('div','when',ago(a.ts)),t,w); tl.append(r)});
+    const facts=await (await fetch('/api/hub/memory')).json(), fb=$('#facts'); fb.replaceChildren();
+    if(!facts.length) fb.append(el('div','none','Nothing yet. Say "remember that…" in the chat.'));
+    facts.forEach(f=>{const r=el('div','item'), w=el('div','what',f.text), x=el('button','','✕'); x.type='button'; x.setAttribute('aria-label','Forget this');
+      x.onclick=async()=>{await fetch('/api/hub/memory/'+encodeURIComponent(f.id),{method:'DELETE'}); loadActivity()}; r.append(w,x); fb.append(r)});
+    const people=await (await fetch('/api/hub/people')).json(), pb=$('#people'); pb.replaceChildren();
+    if(!people.length) pb.append(el('div','none','Nobody yet. Say “remember Yathin is @yourhandle on Instagram”.'));
+    people.forEach(p=>{const r=el('div','item'), w=el('div','what'); w.append(el('span','',p.name));
+      const bits=[]; if(p.instagram_handle) bits.push('Instagram @'+p.instagram_handle);
+      if(p.github_handle) bits.push('GitHub @'+p.github_handle);
+      if(p.aliases&&p.aliases.length) bits.push('aka '+p.aliases.join(', '));
+      if(bits.length) w.append(el('small','',bits.join(' · ')));
+      if(p.notes) w.append(el('small','',p.notes));
+      const x=el('button','','✕'); x.type='button'; x.setAttribute('aria-label','Forget this person');
+      x.onclick=async()=>{await fetch('/api/hub/people/'+encodeURIComponent(p.id),{method:'DELETE'}); loadActivity()}; r.append(w,x); pb.append(r)});
+  }catch{}}
+$('#refresh').onclick=loadActivity;
+
+/* ---------- start ---------- */
+async function restore(){
+  try{const rows=await (await fetch('/api/hub/history')).json();
+    rows.forEach(r=>{if(r.role==='user'){add('me',el('div','bubble',r.content)); hist.push({role:'user',content:r.content})}
+      else{(r.meta.steps||[]).forEach(s=>add('ai',stepCard(s))); const b=add('ai',el('div','bubble',r.content)); if(r.plugin) b.append(el('div','via','via '+(LABEL[r.plugin]||r.plugin))); hist.push({role:'assistant',content:r.content})}})}catch{}
+  if(!$('#feed').children.length) renderEmpty()}
+(async()=>{await loadStatus(); await restore(); await restoreProj(); const h=location.hash.slice(1); if(h&&h!=='home') show(h); setInterval(loadStatus,20000)})();
+</script>
+</body>
+</html>

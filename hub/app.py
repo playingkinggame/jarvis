@@ -1,0 +1,220 @@
+"""JARVIS hub: one window, one chat, every app in the sidebar.
+
+    /            hub UI (chat + sidebar + activity)
+    /github/     the GitHub app (its full UI + API)
+    /insta/      the Instagram app (its full UI + API)
+    /api/hub/*   hub API (unified chat, status, memory, activity)"""
+from __future__ import annotations
+
+import functools
+import logging
+from contextlib import AsyncExitStack, asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from backend.agent.confirmations import ConfirmationMismatch, ConfirmationNotFound
+from backend.agent.loop import AgentSessionError
+from backend.config import get_settings
+from backend.llm import LLMError, LLMNotConfigured
+from backend.llm.router import router_state
+from backend.main import app as github_app
+from backend.security import redact_secrets
+from instagram.app import app as insta_app
+
+from . import actions, chat, memory, plugins
+
+logger = logging.getLogger("jarvis")
+STATIC = Path(__file__).resolve().parent / "static"
+api = APIRouter(prefix="/api/hub", tags=["hub"])
+
+
+class HubChat(BaseModel):
+    messages: list[dict]
+    session_id: str | None = None
+    #: Local folder attached with the hub's "+" menu; read-only chat context.
+    project_path: str | None = Field(default=None, max_length=2000)
+
+
+class HubConfirm(BaseModel):
+    session_id: str
+    id: str
+    approve: bool
+    repo_name: str | None = None
+
+
+class HubAction(BaseModel):
+    """One card action: it runs the publish/DM code directly, never through the model."""
+
+    session_id: str
+    action: str
+    media: str | None = Field(default=None, max_length=300)
+    files: list[str] | None = None
+    destination: str | None = Field(default=None, max_length=20)
+    caption: str | None = Field(default=None, max_length=2200)
+    when: str | None = Field(default=None, max_length=40)
+    username: str | None = Field(default=None, max_length=100)
+    text: str | None = Field(default=None, max_length=1000)
+    user_tags: list[str] | None = None
+
+
+def _persist(user_text: str | None, res: dict) -> None:
+    try:
+        if user_text:
+            memory.add_chat("user", user_text)
+        memory.add_chat("assistant", res.get("reply", ""), res.get("plugin"),
+                        {"steps": res.get("steps", []), "suggestions": res.get("suggestions", []), "provider": res.get("provider")})
+    except Exception:  # history must never break a turn
+        logger.debug("could not persist chat", exc_info=True)
+
+
+def _llm_errors(fn):
+    @functools.wraps(fn)
+    async def wrapper(*a, **k):
+        try:
+            return await fn(*a, **k)
+        except LLMNotConfigured as e:
+            raise HTTPException(503, redact_secrets(str(e)))
+        except LLMError as e:
+            raise HTTPException(502, redact_secrets(str(e)))
+        except HTTPException:
+            raise
+        except ValueError as e:
+            raise HTTPException(400, redact_secrets(str(e)))
+    return wrapper
+
+
+@api.post("/chat")
+@_llm_errors
+async def hub_chat(body: HubChat):
+    res = await chat.hub_chat(body.messages, body.session_id, body.project_path)
+    _persist(str(body.messages[-1].get("content") or "") if body.messages else None, res)
+    return res
+
+
+@api.post("/action")
+@_llm_errors
+async def hub_action(body: HubAction):
+    """Run a button press from a poster card: instant, zero tokens, same publish code."""
+    res = await actions.run(body.session_id, body.model_dump(exclude_none=True))
+    res["session_id"] = body.session_id
+    _persist(f"[card] {body.action}", res)
+    return res
+
+
+@api.post("/confirm")
+@_llm_errors
+async def hub_confirm(body: HubConfirm):
+    try:
+        res = await plugins.confirm(body.session_id, body.id, body.approve, body.repo_name)
+    except AgentSessionError as e:
+        raise HTTPException(404, redact_secrets(str(e)))
+    except ConfirmationNotFound as e:
+        raise HTTPException(404, redact_secrets(str(e)))
+    except ConfirmationMismatch as e:
+        raise HTTPException(409, redact_secrets(str(e)))
+    res["session_id"] = body.session_id
+    _persist(None, res)
+    return res
+
+
+@api.get("/status")
+async def hub_status():
+    s, state = get_settings(), router_state()
+    try:
+        local_time = datetime.now(ZoneInfo(s.timezone or "Asia/Kolkata")).strftime("%A, %d %B %Y, %I:%M %p %Z")
+    except Exception:
+        local_time = None
+    return {"dry_run": s.dry_run, "owner": s.owner_label, "active_provider": state.active_provider,
+            "providers": [{"name": n, "ready": s.provider_ready(n)} for n in ("groq", "gemini")],
+            "integrations": {"images": s.image_providers, "search": s.search_providers,
+                             "stocks": s.stock_providers, "weather": "open-meteo",
+                             "crypto": "coingecko", "currency": "open.er-api.com"},
+            "local_time": local_time, "apps": await plugins.status()}
+
+
+@api.get("/activity")
+async def hub_activity(limit: int = 40):
+    return plugins.activity(max(1, min(limit, 100)))
+
+
+@api.get("/memory")
+async def hub_memory():
+    return memory.facts()
+
+
+@api.get("/people")
+async def hub_people():
+    return memory.people()
+
+
+@api.delete("/people/{pid}")
+async def hub_people_delete(pid: str):
+    memory.delete_person(pid)
+    return {"ok": True}
+
+
+@api.delete("/memory/{fid}")
+async def hub_memory_delete(fid: str):
+    memory.del_fact(fid)
+    return {"ok": True}
+
+
+@api.get("/history")
+async def hub_history():
+    return memory.history(40)
+
+
+@api.delete("/history")
+async def hub_history_clear():
+    memory.clear_chat()
+    chat.SESSIONS.clear()
+    return {"ok": True}
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Mounted apps don't get their own startup/shutdown, so the hub runs them."""
+    # One memory for every app: the hub registers its callbacks here instead of
+    # backend/ importing hub/. Without this the apps fall back to their own memory.
+    from backend.memory import shared as shared_memory
+
+    shared_memory.register(
+        shared_context=memory.shared_context,
+        remember_fact=memory.add_fact,
+        forget_facts=memory.forget,
+        find_person=memory.find_person,
+        upsert_person=memory.upsert_person,
+    )
+    async with AsyncExitStack() as stack:
+        for sub in (github_app, insta_app):
+            await stack.enter_async_context(sub.router.lifespan_context(sub))
+        logger.info("JARVIS ready")
+        yield
+
+
+app = FastAPI(title="JARVIS", docs_url="/api/hub/docs", redoc_url=None, openapi_url="/api/hub/openapi.json", lifespan=lifespan)
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
+_PUBLIC_PREFIXES = ("/insta/media/", "/insta/webhook", "/github/api/webhook/")   # Instagram fetches media; Meta/GitHub call webhooks
+_TUNNEL_HEADERS = ("x-forwarded-for", "x-forwarded-host", "forwarded", "cf-connecting-ip")
+
+
+@app.middleware("http")
+async def tunnel_guard(request: Request, call_next):
+    """Requests that arrive through a tunnel (ngrok, cloudflared) may only reach the signed/public endpoints.
+    Everything else (chat, DMs, posting, GitHub actions) stays reachable from this computer only."""
+    external = (request.url.hostname or "") not in _LOCAL_HOSTS or any(h in request.headers for h in _TUNNEL_HEADERS)
+    if external and not request.url.path.startswith(_PUBLIC_PREFIXES):
+        return JSONResponse({"detail": "This address is only reachable from this computer."}, status_code=403)
+    return await call_next(request)
+
+
+app.include_router(api)
+app.mount("/github", github_app)
+app.mount("/insta", insta_app)
+app.mount("/", StaticFiles(directory=STATIC, html=True), name="hub")

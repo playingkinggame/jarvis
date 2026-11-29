@@ -1,0 +1,11 @@
+{
+  "name": "jarvis-ui-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test_hub_attach.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}
