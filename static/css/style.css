@@ -687,3 +687,24 @@ pre {
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- Collapsible sidebar ---------- */
+.sbtoggle {
+  position: fixed; top: 24px; left: 232px; z-index: 50;
+  width: 32px; height: 32px; padding: 0;
+  display: grid; place-items: center;
+  border-radius: 10px; border: 1px solid var(--border-strong);
+  background: var(--panel-solid); color: var(--muted); cursor: pointer;
+}
+.sbtoggle:hover { color: var(--text); }
+.sbtoggle svg { width: 16px; height: 16px; transition: transform 0.2s; }
+html.sb-collapsed .sbtoggle { left: 12px; top: 18px; }
+html.sb-collapsed .sbtoggle svg { transform: rotate(180deg); }
+html.sb-collapsed .app { grid-template-columns: minmax(0, 1fr); padding-left: 56px; }
+html.sb-collapsed .sidebar { display: none; }
+@media (max-width: 1080px) { .sbtoggle { left: 188px; } }
+@media (max-width: 760px) {
+  .sbtoggle { display: none; }
+  html.sb-collapsed .app { padding-left: 16px; }
+  html.sb-collapsed .sidebar { display: flex; }
+}

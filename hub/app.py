@@ -27,7 +27,9 @@ from backend.main import app as github_app
 from backend.security import redact_secrets
 from instagram.app import app as insta_app
 
-from . import actions, chat, memory, plugins
+from voice import launcher as voice_launcher
+
+from . import actions, chat, memory, plugins, voice_routes
 
 logger = logging.getLogger("jarvis")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -39,6 +41,8 @@ class HubChat(BaseModel):
     session_id: str | None = None
     #: Local folder attached with the hub's "+" menu; read-only chat context.
     project_path: str | None = Field(default=None, max_length=2000)
+    #: The owner is speaking: the reply is read aloud, so it is kept short and plain.
+    voice: bool = False
 
 
 class HubConfirm(BaseModel):
@@ -92,7 +96,7 @@ def _llm_errors(fn):
 @api.post("/chat")
 @_llm_errors
 async def hub_chat(body: HubChat):
-    res = await chat.hub_chat(body.messages, body.session_id, body.project_path)
+    res = await chat.hub_chat(body.messages, body.session_id, body.project_path, voice=body.voice)
     _persist(str(body.messages[-1].get("content") or "") if body.messages else None, res)
     return res
 
@@ -194,8 +198,13 @@ async def lifespan(_app: FastAPI):
     async with AsyncExitStack() as stack:
         for sub in (github_app, insta_app):
             await stack.enter_async_context(sub.router.lifespan_context(sub))
+        if get_settings().voice_autostart and voice_launcher.start_worker():
+            logger.info("Voice worker running (mic button is live)")
         logger.info("JARVIS ready")
-        yield
+        try:
+            yield
+        finally:
+            voice_launcher.stop_worker()
 
 
 app = FastAPI(title="JARVIS", docs_url="/api/hub/docs", redoc_url=None, openapi_url="/api/hub/openapi.json", lifespan=lifespan)
@@ -215,6 +224,7 @@ async def tunnel_guard(request: Request, call_next):
 
 
 app.include_router(api)
+app.include_router(voice_routes.router)
 app.mount("/github", github_app)
 app.mount("/insta", insta_app)
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="hub")

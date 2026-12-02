@@ -237,6 +237,7 @@ async def _prepare_dm(entry: dict, username: str, payload: dict) -> dict:
                      "payload": {"action": "dm", "username": candidate, "media": entry["filename"]}}
                     for candidate in candidates[:4]])}
     user = user or username.lower()
+    await ig.features.sync_window(user)
     window = ig.features.dm_window(user)
     if window["open"]:
         action = {"type": "dm", "username": user, "file": entry["filename"]}

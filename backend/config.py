@@ -94,12 +94,28 @@ def _looks_like_placeholder(value: str) -> bool:
     Copying the example file is encouraged, so placeholder values must behave
     exactly like an unset key instead of producing confusing 401s.
     """
-    lowered = value.strip().lower()
+    stripped = value.strip()
+    lowered = stripped.lower()
+    # Dashboards (LiveKit, Meta, GitHub...) hide a secret behind bullets or
+    # asterisks after creation; copying that display gives a "key" made only of
+    # mask characters, which is never valid.
+    masked = bool(stripped) and all(ch in "\u2022\u25cf\u00b7*x\u2217\u2219\u25cb. -_" for ch in lowered) and any(
+        ch in "\u2022\u25cf\u00b7*\u2217\u2219\u25cb" for ch in lowered
+    )
     return (
-        lowered.startswith(("your_", "replace_", "changeme", "change_me"))
+        masked
+        or lowered.startswith(("your_", "replace_", "changeme", "change_me"))
         or lowered.endswith("_here")
         or lowered == "generate_a_long_random_string"
     )
+
+
+def masked_secret(name: str) -> bool:
+    """True when ``name`` is set in the environment but only holds mask characters."""
+    value = _env_str(name)
+    return bool(value) and _looks_like_placeholder(value) and not value.lower().startswith(
+        ("your_", "replace_", "changeme", "change_me")
+    ) and not value.lower().endswith("_here")
 
 
 def _env_secret(name: str) -> str:
@@ -202,6 +218,17 @@ class Settings(BaseModel):
     #: Use Gemini's documented dummy signature instead of flattening unsigned
     #: tool calls.  Off by default: Google calls it a last resort.
     gemini_use_dummy_signature: bool = False
+    #: LiveKit voice: URL + key pair from LiveKit Cloud (Settings > API keys).
+    livekit_url: str = ""
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
+    #: LiveKit Inference models, "provider/model" (optionally "provider/model:voice").
+    voice_stt: str = "deepgram/nova-3"
+    voice_tts: str = "cartesia/sonic-3"
+    #: Spoken once when voice turns on (empty = silent start).
+    voice_greeting: str = "JARVIS online."
+    #: Start the voice worker together with `python main.py` (when keys are set).
+    voice_autostart: bool = True
     #: Gemini 3.x "thinking" depth.  ``low`` is much faster for tool routing;
     #: set GEMINI_THINKING_LEVEL to medium/high (or empty to leave the default).
     gemini_thinking_level: str = "low"
@@ -319,6 +346,13 @@ def get_settings() -> Settings:
         llm_primary=(_env_str("LLM_PRIMARY", "groq") or "groq").lower(),
         groq_tpm_limit=_env_int("GROQ_TPM_LIMIT", 8000, 100, 2_000_000),
         gemini_use_dummy_signature=_env_bool("GEMINI_USE_DUMMY_SIGNATURE", False),
+        livekit_url=_env_secret("LIVEKIT_URL"),
+        livekit_api_key=_env_secret("LIVEKIT_API_KEY"),
+        livekit_api_secret=_env_secret("LIVEKIT_API_SECRET"),
+        voice_stt=_env_optional_str("VOICE_STT", "deepgram/nova-3") or "deepgram/nova-3",
+        voice_tts=_env_optional_str("VOICE_TTS", "cartesia/sonic-3") or "cartesia/sonic-3",
+        voice_greeting=_env_optional_str("VOICE_GREETING", "JARVIS online."),
+        voice_autostart=_env_bool("VOICE_AUTOSTART", True),
         gemini_thinking_level=(_env_optional_str("GEMINI_THINKING_LEVEL", "low") or "").strip().lower(),
         groq_reasoning_effort=(_env_optional_str("GROQ_REASONING_EFFORT", "low") or "").strip().lower(),
         model_cooldown_seconds=_env_int("MODEL_COOLDOWN_SECONDS", 45, 5, 600),

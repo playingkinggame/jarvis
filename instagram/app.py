@@ -250,6 +250,7 @@ async def send_dm(name: str, text: str) -> dict:
         known = ", ".join("@" + c for c in sorted(load_contacts())[:15])
         return {"ok": False, "to": name, "error": f"No contact looks like '{name}'. The official API can only "
                 f"reach people who DMed you in the last 24h." + (f" Known: {known}" if known else "")}
+    await features.sync_window(user)
     window = features.dm_window(user)
     if not window["open"]:  # Instagram's platform rule: explain it, never work around it
         features.observability.log_api("INSTAGRAM", f"dm @{user}", status="BLOCKED", code="DM_WINDOW_CLOSED",
@@ -811,6 +812,9 @@ async def webhook(request: Request, bg: BackgroundTasks):
             uname = r.json().get("username") if r.status_code == 200 else None
             if uname:
                 contacts[uname.lower()] = sid
+                if ev.get("message") and not (ev.get("message") or {}).get("is_echo"):
+                    stamp = float(ev.get("timestamp") or 0) / 1000 or time.time()
+                    features.note_incoming(uname, stamp)
             else:
                 print("username lookup failed for", sid, r.text)
     save_contacts(contacts)
@@ -821,8 +825,18 @@ async def webhook(request: Request, bg: BackgroundTasks):
 # ---------- JARVIS auto-reply ----------
 BOT, OWNER = env("AUTOREPLY_NAME", "JARVIS"), env("OWNER_NAME", "Yathin")
 SETTINGS, INBOX = BASE / "settings.json", BASE / "inbox.json"
-_jload = lambda p, d: json.loads(p.read_text(encoding="utf-8")) if p.exists() else d
-_jsave = lambda p, d: p.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
+def _jload(p, d):
+    """Read a JSON store; a missing or unreadable file gives the default instead of a crash."""
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else d
+    except (OSError, ValueError):
+        return d
+
+def _jsave(p, d):
+    """Atomic write (temp file + rename) so concurrent tasks can never leave a half-written store."""
+    tmp = p.with_suffix(p.suffix + ".tmp")
+    tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(p)
 AUTO = {"enabled": False, "enabled_at": 0.0, **_jload(SETTINGS, {})}
 HANDLED, RATE, _tasks = set(), {}, set()
 
@@ -953,6 +967,7 @@ async def poll_once():
             ts = datetime.strptime(m["created_time"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
         except Exception:
             continue
+        features.note_incoming(uname, ts)  # the 24h window starts here, whatever auto-reply does
         await handle_incoming(frm["id"], uname, m["id"], m.get("message"), ts)
 
 async def poll_loop():

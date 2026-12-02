@@ -78,6 +78,29 @@ textarea{flex:1;resize:none;max-height:140px;padding:12px 18px;border-radius:24p
 #go{all:unset;cursor:pointer;width:46px;height:46px;border-radius:50%;background:var(--ring);display:grid;place-items:center;flex:none}
 #go:disabled{opacity:.4;cursor:default}#go svg{width:20px;height:20px;fill:#fff}
 
+/* ---------- voice ---------- */
+#mic{all:unset;cursor:pointer;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none;position:relative}
+#mic:hover{border-color:var(--plum)}
+#mic svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#mic[aria-pressed="true"]{background:var(--ring);border-color:transparent}
+#mic[aria-pressed="true"] svg{stroke:#fff}
+#mic[data-busy="1"]{opacity:.6;cursor:progress}
+#mic.off{opacity:.55}
+#voicebar{margin:0 clamp(16px,5vw,64px) 8px;display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:10px 12px 10px 14px}
+#voicebar .vtext{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+#voicebar .vstate{font-weight:600;font-size:15px}
+#voicebar .vcap{color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#voicebar button{all:unset;cursor:pointer;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:14px;background:var(--paper)}
+#voicebar button:hover{border-color:var(--plum)}
+#voicebar button[aria-pressed="true"]{border-color:var(--bad);color:var(--bad)}
+.orb{--lvl:0;width:46px;height:46px;border-radius:50%;background:var(--ring);display:grid;place-items:center;flex:none;position:relative}
+.orb::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:var(--ring);opacity:calc(.12 + var(--lvl)*.5);filter:blur(9px);transform:scale(calc(1 + var(--lvl)*.35));transition:transform .08s linear}
+.orb i{width:38px;height:38px;border-radius:50%;background:var(--paper);display:grid;place-items:center;position:relative}
+.orb b{width:14px;height:14px;border-radius:50%;background:var(--ring);transform:scale(calc(.8 + var(--lvl)*1.6));transition:transform .08s linear}
+.orb[data-s="connecting"],.orb[data-s="thinking"]{animation:spin 1.6s linear infinite}
+.orb[data-s="muted"]{filter:grayscale(1);opacity:.7}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.orb[data-s="connecting"],.orb[data-s="thinking"]{animation:none}.orb b,.orb::before{transition:none}}
 #att[aria-expanded="true"]{border-color:var(--plum)}
 .awrap{position:relative;flex:none}
 .amenu{position:absolute;bottom:56px;left:0;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 12px 30px rgba(20,10,50,.16);display:flex;flex-direction:column;gap:2px;min-width:260px}
@@ -121,10 +144,44 @@ textarea{flex:1;resize:none;max-height:140px;padding:12px 18px;border-radius:24p
 .item button{all:unset;cursor:pointer;color:var(--mute);padding:0 6px}.item button:hover{color:var(--bad)}
 .none{color:var(--mute);font-size:14px;padding:10px 12px}
 @media(max-width:760px){body{grid-template-columns:1fr}aside{display:none}}
+
+/* collapsible sidebar */
+.sbtoggle{position:fixed;top:14px;left:var(--sbx,234px);z-index:50;width:32px;height:32px;padding:0;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--mute);display:grid;place-items:center;cursor:pointer}
+.sbtoggle:hover{color:var(--ink)}
+.sbtoggle svg{width:16px;height:16px;transition:transform .2s}
+html.sb-collapsed .sbtoggle{left:8px}
+html.sb-collapsed .sbtoggle svg{transform:rotate(180deg)}
+html.sb-collapsed aside{display:none}
+html.sb-collapsed body{grid-template-columns:minmax(0,1fr);padding-left:44px}
+@media(max-width:760px){.sbtoggle{display:none}html.sb-collapsed body{padding-left:0}}
 </style>
 </head>
 <body>
-<aside>
+<button class="sbtoggle" id="sbtoggle" type="button" aria-label="Hide sidebar" aria-controls="sidebar-panel" aria-expanded="true" title="Hide sidebar (Ctrl+B)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+<script src="vendor/livekit-client.umd.js"></script>
+<script>
+/* Collapsible sidebar: remembered per page, Ctrl/Cmd+B toggles it. */
+(function(){
+  var KEY='jarvis.sidebar.hub', root=document.documentElement, btn=document.getElementById('sbtoggle');
+  function apply(collapsed){
+    root.classList.toggle('sb-collapsed',collapsed);
+    btn.setAttribute('aria-expanded',String(!collapsed));
+    var label=collapsed?'Show sidebar':'Hide sidebar';
+    btn.setAttribute('aria-label',label); btn.title=label+' (Ctrl+B)';
+  }
+  var saved=false; try{saved=localStorage.getItem(KEY)==='1'}catch(e){}
+  apply(saved);
+  function toggle(){
+    var next=!root.classList.contains('sb-collapsed'); apply(next);
+    try{localStorage.setItem(KEY,next?'1':'0')}catch(e){}
+  }
+  btn.addEventListener('click',toggle);
+  document.addEventListener('keydown',function(e){
+    if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&(e.key==='b'||e.key==='B')){e.preventDefault();toggle()}
+  });
+})();
+</script>
+<aside id="sidebar-panel">
   <div class="brand"><span class="ring"><i>J</i></span>JARVIS</div>
   <button class="nav on" data-v="home" type="button">Chat with JARVIS</button>
   <div class="sec">Apps</div>
@@ -140,6 +197,12 @@ textarea{flex:1;resize:none;max-height:140px;padding:12px 18px;border-radius:24p
   <div id="chip" hidden></div>
   <div id="projchip" class="pchip" hidden><b id="pname"></b><span class="ps" id="pstat"></span><button class="x" id="pdetach" type="button" aria-label="Detach project">✕</button></div>
   <div id="psugg" class="chips" hidden></div>
+  <div id="voicebar" hidden role="region" aria-label="Voice">
+    <span class="orb" id="orb" data-s="connecting" aria-hidden="true"><i><b></b></i></span>
+    <div class="vtext"><span class="vstate" id="vstate" aria-live="polite">Connecting…</span><span class="vcap" id="vcap"></span></div>
+    <button type="button" id="vmute" aria-pressed="false">Mute</button>
+    <button type="button" id="vend">End voice</button>
+  </div>
   <form id="f">
     <input type="file" id="file" accept="image/*,video/*,audio/*,.pdf" multiple hidden>
     <input type="file" id="zipfile" accept=".zip,application/zip" hidden>
@@ -152,6 +215,7 @@ textarea{flex:1;resize:none;max-height:140px;padding:12px 18px;border-radius:24p
       </div>
     </div>
     <textarea id="in" rows="1" placeholder="Tell JARVIS what to do…" aria-label="Message JARVIS"></textarea>
+    <button type="button" id="mic" aria-pressed="false" aria-label="Turn voice on" title="Talk to JARVIS (Ctrl+Space)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button id="go" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M3 11.3 20.5 3.6c.8-.3 1.5.4 1.2 1.2L14 21.5c-.4.9-1.7.8-1.9-.2l-1.3-6.1-6.1-1.3c-1-.2-1.1-1.5-.2-1.9z"/></svg></button>
   </form>
 </main>
@@ -288,22 +352,119 @@ function showResult(d){
   if(d.suggestions&&d.suggestions.length){const w=el('div','chips'); d.suggestions.forEach(s=>{const b=el('button','try',s); b.type='button'; b.dataset.t=s; w.append(b)}); add('ai',w)}
   if((d.steps||[]).some(s=>/publish|push|link/i.test(s.tool||''))) refreshProj();
   loadStatus()}
-async function send(text){
-  if(busy) return; busy=true; $('#go').disabled=true;
+async function send(text,opts={}){
+  if(busy){if(opts.voice) voice.queue.push(text); return} busy=true; $('#go').disabled=true;
+  if(voice.on&&!opts.voice) vSend(VT.stop,{});
+  const filler=voice.on?vWaiting(true):0;
   const att=pending.slice(); pending=[]; showChip();
   hist.push({role:'user',content:text+(att.length?'\n[Attached: '+att.map(a=>a.filename+' ('+a.kind+')').join(', ')+']':'')});
   att.forEach(a=>add('me',attNode(a))); add('me',el('div','bubble',text));
   const t=add('ai',el('div','bubble dots')); t.firstChild.innerHTML='<span></span><span></span><span></span>';
-  try{const r=await fetch('/api/hub/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:hist,session_id:sid,project_path:projPath()})});
+  try{const r=await fetch('/api/hub/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:hist,session_id:sid,project_path:projPath(),voice:voice.on})});
     const d=await r.json(); t.remove(); if(!r.ok) throw new Error(d.detail||'Request failed');
-    sid=d.session_id; localStorage.setItem('jarvis_sid',sid); showResult(d)}
-  catch(e){t.remove(); add('ai',el('div','bubble','Something went wrong: '+e.message))}
-  busy=false; $('#go').disabled=false; $('#in').focus()}
+    sid=d.session_id; localStorage.setItem('jarvis_sid',sid); showResult(d); vSpeakResult(d)}
+  catch(e){t.remove(); add('ai',el('div','bubble','Something went wrong: '+e.message)); vSpeak('Sorry, that did not work.')}
+  clearTimeout(filler); if(voice.on) vWaiting(false);
+  busy=false; $('#go').disabled=false; if(!voice.on) $('#in').focus();
+  if(voice.queue.length) send(voice.queue.shift(),{voice:true})}
 $('#f').addEventListener('submit',e=>{e.preventDefault(); const v=$('#in').value.trim(); if(!v&&!pending.length) return; $('#in').value=''; $('#in').style.height='auto'; send(v||'Here are the files.')});
 $('#in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault(); $('#f').requestSubmit()}});
 $('#in').addEventListener('input',()=>{const i=$('#in'); i.style.height='auto'; i.style.height=i.scrollHeight+'px'});
 document.addEventListener('click',e=>{const t=e.target.closest('.try'); if(t){$('#in').value=t.dataset.t; $('#in').focus()}});
 $('#newchat').onclick=async()=>{await fetch('/api/hub/history',{method:'DELETE'}); hist=[]; sid=rid(); localStorage.setItem('jarvis_sid',sid); $('#feed').replaceChildren(); renderEmpty()};
+
+/* ---------- voice (LiveKit): the mic button, orb, captions ---------- */
+const voice={on:false,connecting:false,room:null,agent:null,muted:false,agentState:'',waiting:false,queue:[],cfg:null,raf:0,audio:[]};
+const VT={heard:'jarvis.heard',speak:'jarvis.speak',stop:'jarvis.stop'};
+const vEnc=new TextEncoder(), vDec=new TextDecoder();
+function vSend(topic,obj){if(!voice.room) return; try{voice.room.localParticipant.publishData(vEnc.encode(JSON.stringify(obj)),{reliable:true,topic})}catch{}}
+function vSpeak(text,filler){if(voice.on&&text) vSend(VT.speak,{text,filler:!!filler})}
+function vSpeakResult(d){
+  if(!voice.on) return;
+  const t=splitImages(d.reply||'').text||'';
+  vSpeak(d.pending?((t?t+' ':'')+'I need your approval for that. Tap Approve on screen.'):t)}
+function vWaiting(on){
+  voice.waiting=on; vRender();
+  return on?setTimeout(()=>{if(voice.waiting) vSpeak('One moment.',true)},2800):0}
+function vLabel(){
+  if(voice.connecting) return ['connecting','Connecting…'];
+  if(voice.waiting) return ['thinking','Thinking…'];
+  if(voice.muted) return ['muted','Muted'];
+  if(voice.agentState==='speaking') return ['speaking','Speaking'];
+  if(voice.agentState==='thinking') return ['thinking','Thinking…'];
+  return ['listening','Listening']}
+function vRender(){
+  const on=voice.on||voice.connecting, mic=$('#mic');
+  $('#voicebar').hidden=!on;
+  mic.setAttribute('aria-pressed',String(voice.on)); mic.setAttribute('aria-label',on?'Turn voice off':'Turn voice on');
+  mic.title=on?'Turn voice off (Ctrl+Space)':'Talk to JARVIS (Ctrl+Space)';
+  const [s,label]=vLabel(); $('#orb').dataset.s=s; $('#vstate').textContent=label;
+  $('#vmute').setAttribute('aria-pressed',String(voice.muted)); $('#vmute').textContent=voice.muted?'Unmute':'Mute'}
+function vCaption(t){$('#vcap').textContent=t||''}
+function vLoop(){
+  const orb=$('#orb'); if(!orb||!voice.on){orb&&orb.style.setProperty('--lvl','0'); return}
+  const who=voice.agentState==='speaking'?voice.agent:(voice.muted?null:voice.room&&voice.room.localParticipant);
+  const lvl=Math.min(1,(who&&who.audioLevel)||0); orb.style.setProperty('--lvl',lvl.toFixed(3));
+  voice.raf=requestAnimationFrame(vLoop)}
+function vNote(text){add('ai',el('div','bubble',text))}
+function vCleanup(){
+  cancelAnimationFrame(voice.raf);
+  try{voice.room&&voice.room.disconnect()}catch{}
+  voice.audio.forEach(a=>a.remove()); voice.audio=[];
+  Object.assign(voice,{on:false,connecting:false,room:null,agent:null,muted:false,agentState:'',waiting:false,queue:[]});
+  vCaption(''); vRender()}
+function vWaitForAgent(room,ms){
+  const {RoomEvent,ParticipantKind}=LivekitClient, isAgent=p=>p.kind===ParticipantKind.AGENT;
+  return new Promise((ok,fail)=>{
+    for(const p of room.remoteParticipants.values()) if(isAgent(p)) return ok(p);
+    const t=setTimeout(()=>{room.off(RoomEvent.ParticipantConnected,h); fail(new Error('NO_WORKER'))},ms);
+    const h=p=>{if(isAgent(p)){clearTimeout(t); room.off(RoomEvent.ParticipantConnected,h); ok(p)}};
+    room.on(RoomEvent.ParticipantConnected,h)})}
+async function vStart(){
+  if(voice.on||voice.connecting) return;
+  if(!window.LivekitClient){vNote('The voice client did not load. Hard-refresh the page (Ctrl+F5).'); return}
+  if(!voice.cfg||!voice.cfg.configured){vNote((voice.cfg&&voice.cfg.reason)||'Voice is not set up yet.'); return}
+  voice.connecting=true; $('#mic').dataset.busy='1'; vRender(); vCaption('');
+  try{
+    const r=await fetch('/api/voice/token',{method:'POST'}); const d=await r.json();
+    if(!r.ok) throw new Error(d.detail||'Voice is unavailable');
+    const {Room,RoomEvent,Track}=LivekitClient;
+    const room=new Room({audioCaptureDefaults:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    voice.room=room;
+    room.on(RoomEvent.TrackSubscribed,(track)=>{if(track.kind===Track.Kind.Audio){const a=track.attach(); a.style.display='none'; document.body.append(a); voice.audio.push(a)}});
+    room.on(RoomEvent.TrackUnsubscribed,(track)=>track.detach().forEach(a=>a.remove()));
+    room.on(RoomEvent.ParticipantAttributesChanged,(changed,p)=>{if(p===voice.agent&&'lk.agent.state' in changed){voice.agentState=changed['lk.agent.state']||''; vRender()}});
+    room.on(RoomEvent.DataReceived,(payload,p,kind,topic)=>{
+      if(topic!==VT.heard) return;
+      try{const m=JSON.parse(vDec.decode(payload)); if(m.text) send(m.text,{voice:true})}catch{}});
+    room.on(RoomEvent.Disconnected,()=>{if(voice.on||voice.connecting){vCleanup(); vNote('Voice disconnected.')}});
+    room.registerTextStreamHandler('lk.transcription',async(reader,info)=>{
+      const mine=info.identity===room.localParticipant.identity; let text='';
+      for await(const chunk of reader){text+=chunk; vCaption((mine?'You: ':'')+text)}});
+    await room.connect(d.url,d.token);
+    await room.localParticipant.setMicrophoneEnabled(true);
+    await room.startAudio();
+    voice.agent=await vWaitForAgent(room,15000);
+    voice.agentState=(voice.agent.attributes||{})['lk.agent.state']||'';
+    voice.connecting=false; voice.on=true; vRender(); vLoop();
+  }catch(e){
+    const name=e&&e.name, msg=String((e&&e.message)||e);
+    vCleanup();
+    vNote(name==='NotAllowedError'||/permission|denied/i.test(msg)?'The microphone is blocked. Allow it in the address bar, then try again.'
+      :msg==='NO_WORKER'?'The voice worker did not join. Check logs/voice-worker.log, then try again.':'Voice could not start: '+msg)}
+  finally{delete $('#mic').dataset.busy}}
+$('#mic').addEventListener('click',()=>{(voice.on||voice.connecting)?vCleanup():vStart()});
+$('#vend').onclick=()=>vCleanup();
+$('#vmute').onclick=async()=>{
+  if(!voice.room) return; voice.muted=!voice.muted;
+  try{await voice.room.localParticipant.setMicrophoneEnabled(!voice.muted)}catch{}
+  vRender()};
+document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.code==='Space'&&!e.isComposing){e.preventDefault(); $('#mic').click()}});
+window.addEventListener('beforeunload',()=>{try{voice.room&&voice.room.disconnect()}catch{}});
+async function vInit(){
+  try{voice.cfg=await (await fetch('/api/voice/status')).json()}catch{voice.cfg=null}
+  const ok=voice.cfg&&voice.cfg.configured; $('#mic').classList.toggle('off',!ok);
+  if(!ok) $('#mic').title=(voice.cfg&&voice.cfg.reason)||'Voice is not set up'}
 
 /* ---------- attachments (go to the Instagram uploader) ---------- */
 function showChip(){const c=$('#chip'); c.hidden=!pending.length; c.replaceChildren();
@@ -474,7 +635,7 @@ async function restore(){
     rows.forEach(r=>{if(r.role==='user'){add('me',el('div','bubble',r.content)); hist.push({role:'user',content:r.content})}
       else{(r.meta.steps||[]).forEach(s=>add('ai',stepCard(s))); const b=add('ai',el('div','bubble',r.content)); if(r.plugin) b.append(el('div','via','via '+(LABEL[r.plugin]||r.plugin))); hist.push({role:'assistant',content:r.content})}})}catch{}
   if(!$('#feed').children.length) renderEmpty()}
-(async()=>{await loadStatus(); await restore(); await restoreProj(); const h=location.hash.slice(1); if(h&&h!=='home') show(h); setInterval(loadStatus,20000)})();
+(async()=>{vInit(); await loadStatus(); await restore(); await restoreProj(); const h=location.hash.slice(1); if(h&&h!=='home') show(h); setInterval(loadStatus,20000)})();
 </script>
 </body>
 </html>

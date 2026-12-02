@@ -101,3 +101,35 @@ Copy `gitpilot.db` into `data/` and the Instagram `*.json` files (memory, contac
 * Cross-app memory: the hub keeps its own facts; each app keeps its own too (shared brain is a next step).
 * GitHub cards in the hub chat show the tool name and its logged summary; open the GitHub page for full detail.
 * Instagram rules still apply: DMs only inside the 24h window; the official API cannot add music stickers.
+
+## Voice (LiveKit)
+
+Talk to JARVIS like Siri: the mic button in the chat bar turns voice on and off.
+Everything you say becomes a normal chat message (same tools, memory and Approve buttons), and every
+reply appears as text **and** is spoken. Typed messages are spoken too while voice is on.
+
+**Set up once**
+
+1. `pip install -r requirements.txt`
+2. In LiveKit Cloud open your project, then **Settings > API keys**, and put the three values in `.env`:
+   `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (see `.env.example`).
+3. Optional, better turn-taking: `python -m voice.agent download-files`
+4. `python main.py`, hard-refresh the page, click the mic (or press **Ctrl+Space**), allow the microphone.
+
+No agent deployment is needed: the worker starts with `python main.py` and runs on this PC
+(log: `logs/voice-worker.log`). Without keys the mic button stays grey and nothing else changes.
+
+**How it fits together**
+
+```
+mic -> LiveKit -> voice worker (speech-to-text) -> text -> JARVIS chat in your browser tab
+                                                              |
+speakers <- LiveKit <- voice worker (text-to-speech) <- reply text
+```
+
+The worker never answers by itself; the JARVIS chat is the only brain. Risky actions (delete a repo,
+publish, ...) still wait for a tap on the Approve card. Replies are shortened and cleaned for speech
+(no links, IDs or markdown); the full text stays on screen.
+
+Settings: `VOICE_STT`, `VOICE_TTS` (LiveKit Inference models, `provider/model[:voice]`), `VOICE_GREETING`
+(empty = silent start), `VOICE_AUTOSTART=false` to start the worker yourself with `python -m voice.agent start`.

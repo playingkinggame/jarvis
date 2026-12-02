@@ -113,7 +113,14 @@ def _tools_for(text: str) -> list[dict]:
     return [t for t in (_LOOKUP.get(name) for name in unique) if t]
 
 
-def _system(sid: str | None = None) -> str:
+VOICE_NOTE = (
+    "\nThe owner is TALKING to you and your reply will be read aloud. Answer in one to three short, plain "
+    "sentences like a person speaking: no markdown, no lists, no emoji, no links or IDs. Say what you did, or what "
+    "you found, and offer one next step at most. If a long answer is needed, give the headline and say the rest is on screen."
+)
+
+
+def _system(sid: str | None = None, voice: bool = False) -> str:
     s = get_settings()
     owner = s.owner_label
     parts = [f"""You are JARVIS, {owner}'s personal assistant. You run the owner's apps through specialist agents:
@@ -377,7 +384,12 @@ def _relay_app_replies(calls, outputs: dict[str, dict], targets: list[str]) -> s
     return "\n\n".join(dict.fromkeys(replies))
 
 
-async def hub_chat(messages: list[dict], session_id: str | None = None, project_path: str | None = None) -> dict:
+async def hub_chat(
+    messages: list[dict],
+    session_id: str | None = None,
+    project_path: str | None = None,
+    voice: bool = False,
+) -> dict:
     sid = (session_id or uuid4().hex).strip()
     history = _clean(messages)
     text = history[-1]["content"]
@@ -424,7 +436,7 @@ async def hub_chat(messages: list[dict], session_id: str | None = None, project_
     acc = {"steps": [], "suggestions": [], "pending": None}
     turn_ledger = ledger.Ledger(sid)
     turn_key = uuid4().hex
-    msgs = [{"role": "system", "content": _system(sid)}, *history]
+    msgs = [{"role": "system", "content": _system(sid) + (VOICE_NOTE if voice else "")}, *history]
     tools = _tools_for(text)
     reply, provider, degraded = "", None, False
     try:

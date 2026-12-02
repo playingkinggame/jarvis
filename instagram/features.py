@@ -324,16 +324,102 @@ def age_text(hours: float | None) -> str:
         return f"{int(hours)}h ago"
     return f"{int(hours // 24)}d ago"
 
+LAST_SEEN = lambda: G["BASE"] / "last_seen.json"
+
+def _clean_user(username) -> str:
+    return str(username or "").lstrip("@").strip().lower()
+
+def _load_seen() -> dict:
+    try:
+        data = json.loads(LAST_SEEN().read_text(encoding="utf-8")) if LAST_SEEN().exists() else {}
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def note_incoming(username: str, ts: float | None) -> None:
+    """Remember the newest message this person sent us, whatever auto-reply did with it.
+
+    The 24-hour rule depends only on *when they last wrote*.  It used to be read
+    from the auto-reply inbox, which skips old messages, messages that arrived
+    while the app was off and everything when auto-reply was disabled; so a DM
+    from last night could be missing and the window looked "never opened".
+    """
+    user = _clean_user(username)
+    try:
+        stamp = float(ts or 0)
+    except (TypeError, ValueError):
+        return
+    if not user or stamp <= 0:
+        return
+    seen = _load_seen()
+    if stamp <= float(seen.get(user) or 0):
+        return
+    seen[user] = stamp
+    path = LAST_SEEN()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(seen, indent=2), encoding="utf-8")
+    tmp.replace(path)  # atomic: a crash can never leave a half-written file
+
 def last_incoming(username: str) -> float | None:
-    """Timestamp of this person's newest DM to the account, from the inbox store."""
-    user = str(username or "").lstrip("@").strip().lower()
+    """Timestamp of this person's newest DM to the account (inbox store + last-seen store)."""
+    user = _clean_user(username)
     if not user:
         return None
-    panels = G["_jload"](G["INBOX"], {})
+    try:
+        panels = G["_jload"](G["INBOX"], {})
+    except (OSError, ValueError):
+        panels = {}
     stamps = [float(message.get("ts") or 0) for panel in panels.values()
               if str(panel.get("username") or "").lower() == user
               for message in panel.get("messages", []) if message.get("role") == "user"]
-    return max(stamps) if stamps else None
+    seen = float(_load_seen().get(user) or 0)
+    best = max(stamps + [seen]) if (stamps or seen) else 0.0
+    return best or None
+
+async def sync_window(username: str) -> float | None:
+    """Ask Instagram itself when this person last wrote, if our local record says "closed".
+
+    Local stores only know what this app saw live.  Instagram knows everything, so
+    when we have no record, or the record is older than the window, the
+    conversation is read from the Graph API and the answer is remembered.  Never
+    raises: on any problem the local answer stands.
+    """
+    user = _clean_user(username)
+    local = last_incoming(user)
+    if not user or G["dry"]():
+        return local
+    if local and (time.time() - local) / 3600 < DM_WINDOW_HOURS:
+        return local  # already open: nothing to check
+    try:
+        igsid = G["load_contacts"]().get(user)
+        if not igsid:
+            return local
+        headers = {"Authorization": f"Bearer {G['TOKEN']}"}
+        fields = "messages.limit(25){id,from,created_time}"
+        newest = 0.0
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.get(f"{G['GRAPH']}/me/conversations", headers=headers,
+                            params={"platform": "instagram", "user_id": igsid, "fields": fields})
+            if r.status_code != 200:  # older API setups: list recent conversations instead
+                r = await c.get(f"{G['GRAPH']}/me/conversations", headers=headers,
+                                params={"platform": "instagram", "limit": 50, "fields": fields})
+        if r.status_code != 200:
+            return local
+        for conv in r.json().get("data", []):
+            for message in (conv.get("messages") or {}).get("data", []):
+                sender = message.get("from") or {}
+                if str(sender.get("id") or "") != str(igsid) and _clean_user(sender.get("username")) != user:
+                    continue
+                try:
+                    stamp = datetime.strptime(message["created_time"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+                except (KeyError, ValueError):
+                    continue
+                newest = max(newest, stamp)
+        if newest:
+            note_incoming(user, newest)
+        return last_incoming(user)
+    except Exception:
+        return local
 
 def dm_window(username: str, now: float | None = None) -> dict:
     """Can the account message @username right now, under Instagram's 24-hour rule?"""
@@ -360,6 +446,7 @@ def window_closed(username: str, window: dict, *, media: str = "") -> dict:
 async def check_dm_window(a) -> dict:
     user, _ = await G["resolve"](a.get("username", ""))
     user = user or str(a.get("username") or "").lstrip("@").lower()
+    await sync_window(user)
     window = dm_window(user)
     return {"ok": True, "to": user, "open": window["open"], "last_incoming": window["last_incoming"],
             "age_hours": window["age_hours"], "reason": window["reason"]}

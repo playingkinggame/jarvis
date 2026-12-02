@@ -119,10 +119,43 @@ main[hidden]{display:none}
 #go:disabled{opacity:.4;cursor:default}
 #go svg{width:20px;height:20px;fill:#fff}
 @media(max-width:760px){body{grid-template-columns:1fr}aside{display:none}}
+
+/* collapsible sidebar */
+.sbtoggle{position:fixed;top:14px;left:var(--sbx,244px);z-index:50;width:32px;height:32px;padding:0;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--mute);display:grid;place-items:center;cursor:pointer}
+.sbtoggle:hover{color:var(--ink)}
+.sbtoggle svg{width:16px;height:16px;transition:transform .2s}
+html.sb-collapsed .sbtoggle{left:8px}
+html.sb-collapsed .sbtoggle svg{transform:rotate(180deg)}
+html.sb-collapsed aside{display:none}
+html.sb-collapsed body{grid-template-columns:minmax(0,1fr);padding-left:44px}
+@media(max-width:760px){.sbtoggle{display:none}html.sb-collapsed body{padding-left:0}}
 </style>
 </head>
 <body>
-<aside>
+<button class="sbtoggle" id="sbtoggle" type="button" aria-label="Hide sidebar" aria-controls="sidebar-panel" aria-expanded="true" title="Hide sidebar (Ctrl+B)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+<script>
+/* Collapsible sidebar: remembered per page, Ctrl/Cmd+B toggles it. */
+(function(){
+  var KEY='jarvis.sidebar.instagram', root=document.documentElement, btn=document.getElementById('sbtoggle');
+  function apply(collapsed){
+    root.classList.toggle('sb-collapsed',collapsed);
+    btn.setAttribute('aria-expanded',String(!collapsed));
+    var label=collapsed?'Show sidebar':'Hide sidebar';
+    btn.setAttribute('aria-label',label); btn.title=label+' (Ctrl+B)';
+  }
+  var saved=false; try{saved=localStorage.getItem(KEY)==='1'}catch(e){}
+  apply(saved);
+  function toggle(){
+    var next=!root.classList.contains('sb-collapsed'); apply(next);
+    try{localStorage.setItem(KEY,next?'1':'0')}catch(e){}
+  }
+  btn.addEventListener('click',toggle);
+  document.addEventListener('keydown',function(e){
+    if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&(e.key==='b'||e.key==='B')){e.preventDefault();toggle()}
+  });
+})();
+</script>
+<aside id="sidebar-panel">
   <div class="brand"><span class="ring"><i>@</i></span>Insta Agent</div>
   <nav class="nav">
     <button class="navbtn on" data-v="chat" type="button">Assistant</button>
