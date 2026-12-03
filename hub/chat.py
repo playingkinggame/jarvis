@@ -16,7 +16,7 @@ from backend.llm import history as llm_history
 from backend.llm import router
 from backend.llm.router import complete
 
-from . import actions, media, memory, plugins
+from . import actions, commitments, media, memory, plugins, pointer
 
 SESSIONS: dict[str, dict] = {}
 #: Hard cap per hub message: each extra call spends Groq's per-minute budget.
@@ -85,6 +85,17 @@ HUB_TOOLS = [
          "to_currency": {"type": "string", "description": "ISO code, e.g. INR"}}, ["amount", "from_currency", "to_currency"]),
     _fn("get_news", "Latest news headlines on a topic, with sources and dates.",
         {"topic": {"type": "string"}, "max_results": {"type": "integer", "description": "1-10, default 5"}}, ["topic"]),
+    _fn("add_commitment", "Save something the owner promised to do, or a reminder, and nudge them when it is due.",
+        {"text": {"type": "string", "description": "What to do, without the time words"},
+         "when": {"type": "string", "description": "e.g. 'tonight', 'in 10 minutes', 'tomorrow at 9am' or 'YYYY-MM-DD HH:MM:SS'. Omit if no time was given"}},
+        ["text"]),
+    _fn("list_commitments", "List the owner's open commitments and reminders with their due times."),
+    _fn("update_commitment", "Mark a commitment done, cancel it, or snooze it. Match it by words from its text.",
+        {"query": {"type": "string", "description": "Words from the commitment"},
+         "action": {"type": "string", "enum": ["done", "cancel", "snooze"]},
+         "minutes": {"type": "number", "description": "For snooze, default 10"}}, ["query", "action"]),
+    _fn("show_me_how", "Show the owner where a control is in THIS JARVIS window: rings it on screen, step by step. Not for other programs.",
+        {"guide": {"type": "string", "enum": list(pointer.GUIDE_IDS)}}, ["guide"]),
 ]
 _LOOKUP = {t["function"]["name"]: t for t in HUB_TOOLS}
 
@@ -98,15 +109,20 @@ _HUB_LIVE = ("web_search", "fetch_page", "get_weather", "get_stock_quote",
 _LIVE_WORDS = re.compile(r"\b(weather|forecast|temperature|rain|stocks?|share price|crypto|bitcoin|"
                          r"ethereum|currency|exchange rate|news|headlines?|latest|current|scores?)\b", re.I)
 _CREATIVE_WORDS = re.compile(r"\b(posters?|banners?|flyers?|thumbnails?|graphics?|designs?|creative)\b", re.I)
+_REMIND_WORDS = re.compile(r"\b(remind(?:er)?s?|commitments?|snooze|promised?|don'?t let me forget|to-?dos?|i'?ll|i will|i need to|i have to)\b", re.I)
 MAX_HUB_TOOLS = 10
 
 def _tools_for(text: str) -> list[dict]:
-    """The supervisor's tool schemas for one message (max ~10, never all 17)."""
+    """The supervisor's tool schemas for one message (max ~10, never all 21)."""
     if _LIVE_WORDS.search(text or ""):
         names = [*_HUB_LIVE, "who_is", "recent_activity", "plugin_status"]
     elif _CREATIVE_WORDS.search(text or ""):
         names = ["create_poster", "publish_poster", *_HUB_APPS, "who_is", "recent_activity",
                  "plugin_status", "remember"]
+    elif _REMIND_WORDS.search(text or ""):
+        names = ["add_commitment", "list_commitments", "update_commitment", *_HUB_APPS, "remember", "who_is", "plugin_status"]
+    elif pointer.asks_how(text or ""):
+        names = ["show_me_how", *_HUB_APPS, *_HUB_CORE]
     else:
         names = [*_HUB_APPS, *_HUB_CORE]
     unique = list(dict.fromkeys(names))[:MAX_HUB_TOOLS]
@@ -120,7 +136,7 @@ VOICE_NOTE = (
 )
 
 
-def _system(sid: str | None = None, voice: bool = False) -> str:
+def _system(sid: str | None = None, voice: bool = False, text: str = "") -> str:
     s = get_settings()
     owner = s.owner_label
     parts = [f"""You are JARVIS, {owner}'s personal assistant. You run the owner's apps through specialist agents:
@@ -146,6 +162,13 @@ Posters: call create_poster, show the preview, then ask 'Post it?'. Only after t
 For edits like 'change the headline', 'make it darker' or 'regenerate', call create_poster again with the override arguments. Never post without approval unless AUTO_APPROVE is on.
 - Optionally end with ONE line: Suggestions: first idea | second idea (max 3, each under 8 words, written as a command).""",
              _now_text()]
+    if _REMIND_WORDS.search(text or ""):
+        parts.append("Reminders: promises like 'I'll submit it tonight' and 'remind me in 5 minutes to stretch' are saved automatically "
+                     "and the owner is nudged when due. Use add_commitment(text, when) for anything else, update_commitment to mark done/cancel/snooze, "
+                     "list_commitments to list. Never claim a reminder is set unless a tool result says so.")
+    elif pointer.asks_how(text or ""):
+        parts.append("show_me_how(guide) rings controls in THIS JARVIS window, step by step. Use it only for 'where/how do I use JARVIS itself'. "
+                     "For other programs (video editors, browsers...) explain the steps in words; you cannot see or point at them.")
     # Memory/people/activity blocks are capped: they used to grow without bound
     # and every token here competes with the Groq per-minute budget.
     f = memory.facts()
@@ -355,6 +378,49 @@ async def _hub_tool(name: str, args: dict, sid: str, user_text: str, acc: dict, 
             return await tools.get_news(str(args.get("topic") or user_text), int(args.get("max_results") or 5))
         except (TypeError, ValueError) as exc:
             return {"ok": False, "error": f"Bad arguments: {exc}"}
+    if name == "add_commitment":
+        body = str(args.get("text") or "").strip()
+        when = str(args.get("when") or "").strip()
+        due = commitments.parse_when(when)[0] if when else None
+        if not due:  # the model may have left the time inside the text
+            found, rest = commitments.parse_when(body)
+            if found:
+                due, body = found, rest or body
+        item = commitments.add(body, due, source="chat")
+        if not item:
+            return {"ok": False, "error": "Nothing saved: the text was empty or looked like a credential."}
+        acc.setdefault("commitments", []).append(item)
+        out = {"ok": True, "saved": item["text"], "due": item["due_text"]}
+        if when and not due:
+            out["note"] = "I could not understand that time, so it has no time. Ask the owner when."
+        return out
+    if name == "list_commitments":
+        items = commitments.list_items("open", 20)
+        return {"count": len(items), "items": [{"text": i["text"], "due": i["due_text"], "overdue": i["overdue"]} for i in items]}
+    if name == "update_commitment":
+        hits = commitments.find(str(args.get("query") or ""))
+        if not hits:
+            return {"ok": False, "error": "No open commitment matches that."}
+        if len(hits) > 1:
+            return {"ok": False, "error": "More than one matches; ask which.", "matches": [h["text"] for h in hits[:5]]}
+        item, action = hits[0], str(args.get("action") or "")
+        if action == "snooze":
+            try:
+                minutes = float(args.get("minutes") or 10)
+            except (TypeError, ValueError):
+                minutes = 10
+            updated = commitments.snooze(item["id"], minutes)
+            return {"ok": True, "snoozed": item["text"], "due": updated["due_text"] if updated else None}
+        if action in ("done", "cancel"):
+            commitments.set_status(item["id"], "done" if action == "done" else "dismissed")
+            return {"ok": True, action: item["text"]}
+        return {"ok": False, "error": "action must be done, cancel or snooze"}
+    if name == "show_me_how":
+        guide = pointer.build(str(args.get("guide") or ""))
+        if not guide:
+            return {"ok": False, "error": "No on-screen guide for that. Explain the steps in words.", "available": list(pointer.GUIDE_IDS)}
+        acc["pointer"] = guide
+        return {"ok": True, "title": guide["title"], "note": "The window is now ringing the controls step by step. Reply in one short sentence."}
     return {"ok": False, "error": f"unknown tool {name}"}
 
 
@@ -385,6 +451,50 @@ def _relay_app_replies(calls, outputs: dict[str, dict], targets: list[str]) -> s
 
 
 async def hub_chat(
+    messages: list[dict],
+    session_id: str | None = None,
+    project_path: str | None = None,
+    voice: bool = False,
+) -> dict:
+    """One owner message.  Three things happen before the model is involved:
+
+    * "how do I attach a folder?"   -> pointer mode: the window rings the buttons (no tokens)
+    * "what are my reminders?"      -> answered from the commitment list (no tokens)
+    * "I'll submit it tonight"      -> saved as a commitment; if that was the whole message,
+                                       JARVIS just confirms it (no tokens)
+    Everything else flows on as before, with any saved commitments attached to the result.
+    """
+    sid = (session_id or uuid4().hex).strip()
+    text = _clean(messages)[-1]["content"]
+    plain = _ATTACH.sub("", text).strip()
+
+    guide_id = pointer.match(plain)
+    if guide_id:
+        SESSIONS.setdefault(sid, {})
+        return {"session_id": sid, "mode": "pointer", "plugin": None, "reply": pointer.intro(guide_id), "provider": None,
+                "steps": [], "pending": None, "suggestions": [], "pointer": pointer.build(guide_id)}
+
+    if commitments.is_list_request(plain):
+        items = commitments.list_items("open", 50)
+        return {"session_id": sid, "mode": "supervisor", "plugin": None, "reply": commitments.summary(items), "provider": None,
+                "steps": [], "pending": None, "suggestions": ["Add a reminder", "Show me how to add a reminder"][:2 if not items else 1],
+                "commitments": []}
+
+    # An order for an app ("I need to post a photo on Instagram") is not a promise; only "remind me" counts there.
+    names_an_app = bool(plugins.route(plain, None, bool(project_path)))
+    saved = commitments.capture(plain, explicit_only=names_an_app)
+    if saved and not names_an_app and commitments.is_only_a_reminder(plain, saved):
+        SESSIONS.setdefault(sid, {})
+        return {"session_id": sid, "mode": "supervisor", "plugin": None, "reply": commitments.confirmation(saved), "provider": None,
+                "steps": [], "pending": None, "suggestions": [], "commitments": saved}
+
+    res = await _hub_chat(messages, session_id, project_path, voice)
+    if saved:
+        res["commitments"] = [*saved, *[c for c in res.get("commitments", []) if c["id"] not in {x["id"] for x in saved}]]
+    return res
+
+
+async def _hub_chat(
     messages: list[dict],
     session_id: str | None = None,
     project_path: str | None = None,
@@ -433,10 +543,10 @@ async def hub_chat(
         res = await _delegate(targets[0], history, sid, project_path, note)
         return {"session_id": sid, "mode": "direct", **res}
 
-    acc = {"steps": [], "suggestions": [], "pending": None}
+    acc = {"steps": [], "suggestions": [], "pending": None, "commitments": [], "pointer": None}
     turn_ledger = ledger.Ledger(sid)
     turn_key = uuid4().hex
-    msgs = [{"role": "system", "content": _system(sid) + (VOICE_NOTE if voice else "")}, *history]
+    msgs = [{"role": "system", "content": _system(sid, text=text) + (VOICE_NOTE if voice else "")}, *history]
     tools = _tools_for(text)
     reply, provider, degraded = "", None, False
     try:
@@ -490,4 +600,6 @@ async def hub_chat(
         steps.append(plugins.preview_card(images))
     return {"session_id": sid, "mode": "supervisor", "plugin": None, "reply": reply, "provider": provider,
             "steps": steps, "pending": acc["pending"], "suggestions": (sugg or acc["suggestions"])[:3],
-            **({"degraded": True} if degraded else {})}
+            **({"degraded": True} if degraded else {}),
+            **({"commitments": acc["commitments"]} if acc["commitments"] else {}),
+            **({"pointer": acc["pointer"]} if acc["pointer"] else {})}

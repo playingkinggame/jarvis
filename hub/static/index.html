@@ -154,6 +154,47 @@ html.sb-collapsed .sbtoggle svg{transform:rotate(180deg)}
 html.sb-collapsed aside{display:none}
 html.sb-collapsed body{grid-template-columns:minmax(0,1fr);padding-left:44px}
 @media(max-width:760px){.sbtoggle{display:none}html.sb-collapsed body{padding-left:0}}
+
+/* ---------- reminders + nudges ---------- */
+.remform{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:18px clamp(16px,4vw,48px) 4px}
+.remform input{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:10px 16px;min-width:0}
+.remform #rem-text{flex:2 1 260px}.remform #rem-when{flex:1 1 200px}
+.remhelp{padding:0 clamp(16px,4vw,48px);color:var(--mute);font-size:13px;min-height:20px}.remhelp.err{color:var(--bad)}
+#rem-wrap{padding:8px clamp(16px,4vw,48px) 40px;max-width:900px}
+.ritem{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);margin-bottom:8px}
+.ritem.due{border-color:var(--bad)}
+.ritem .rbody{flex:1;min-width:0;display:flex;flex-direction:column}
+.ritem .rtext{font-weight:500;overflow-wrap:anywhere}
+.ritem .rwhen{font-size:13px;color:var(--mute)}
+.ritem .cd,.rcard .cd{font-variant-numeric:tabular-nums;font-weight:600;color:var(--plum)}
+.ritem.due .cd{color:var(--bad)}
+.ritem .racts{display:flex;gap:6px;flex-wrap:wrap}
+.rcard{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--plum);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:6px;min-width:min(340px,100%)}
+.rcard .rr{display:flex;align-items:center;gap:10px}.rcard .rr span.t{flex:1;overflow-wrap:anywhere}
+.rcard .x{all:unset;cursor:pointer;color:var(--mute);font-size:13px;padding:0 4px}.rcard .x:hover{color:var(--bad)}
+#toasts{position:fixed;right:18px;bottom:18px;z-index:200;display:flex;flex-direction:column;gap:10px;max-width:min(380px,calc(100vw - 36px))}
+.toast{background:var(--card);border:2px solid var(--bad);border-radius:16px;padding:14px 16px;box-shadow:0 14px 34px rgba(20,10,50,.28);display:flex;flex-direction:column;gap:8px;animation:tin .25s ease-out}
+.toast b{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--bad)}
+.toast .tt{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.toast .acts{display:flex;gap:8px;flex-wrap:wrap}
+@keyframes tin{from{transform:translateY(12px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.toast{animation:none}}
+
+/* ---------- pointer mode ("show me how") ---------- */
+#ptr-ring{position:fixed;z-index:9998;pointer-events:none;border-radius:14px;border:3px solid #D62976;background:transparent;
+  box-shadow:0 0 0 4px rgba(150,47,191,.18),0 0 26px 6px rgba(214,41,118,.35);animation:ptrpulse 1.4s ease-in-out infinite;
+  transition:left .18s,top .18s,width .18s,height .18s}
+@keyframes ptrpulse{50%{box-shadow:0 0 0 9px rgba(150,47,191,.10),0 0 34px 10px rgba(250,126,30,.40)}}
+#ptr-card{position:fixed;z-index:9999;width:min(330px,calc(100vw - 24px));background:var(--card);color:var(--ink);border:1px solid var(--plum);
+  border-radius:16px;padding:12px 14px;box-shadow:0 14px 34px rgba(20,10,50,.3);display:flex;flex-direction:column;gap:8px}
+#ptr-card .pstep{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+#ptr-card .psay{font-size:15px;line-height:1.4}
+#ptr-card .pacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#ptr-card .pacts .sp{flex:1}
+#ptr-card button{all:unset;cursor:pointer;font-size:13px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:4px 12px}
+#ptr-card button:hover{border-color:var(--plum)}
+#ptr-card button.go{background:var(--plum);color:#fff;border-color:var(--plum)}
+@media (prefers-reduced-motion:reduce){#ptr-ring{animation:none;transition:none}}
 </style>
 </head>
 <body>
@@ -187,6 +228,7 @@ html.sb-collapsed body{grid-template-columns:minmax(0,1fr);padding-left:44px}
   <div class="sec">Apps</div>
   <div id="apps"></div>
   <div class="sec">Overview</div>
+  <button class="nav" data-v="reminders" type="button">Reminders<span class="badge" id="rembadge" hidden></span></button>
   <button class="nav" data-v="activity" type="button">Activity &amp; memory</button>
   <div class="state" id="state"></div>
 </aside>
@@ -238,6 +280,19 @@ html.sb-collapsed body{grid-template-columns:minmax(0,1fr);padding-left:44px}
   <div id="frames"></div>
 </main>
 
+<main id="v-rem" hidden>
+  <div class="top"><h2>Reminders</h2><span class="sp"></span><button class="pbtn" id="rem-notify" type="button" hidden>Enable desktop alerts</button></div>
+  <div class="remform">
+    <input id="rem-text" type="text" maxlength="200" placeholder="What do you need to do?" aria-label="Reminder text" autocomplete="off">
+    <input id="rem-when" type="text" maxlength="80" placeholder="When? in 10 minutes, tonight, tomorrow 9am…" aria-label="When" autocomplete="off">
+    <button class="pbtn go" id="rem-add" type="button">Add reminder</button>
+  </div>
+  <div class="remhelp" id="rem-msg" role="status">Or just tell JARVIS in chat: “remind me in 90 seconds to stretch” or “I’ll submit the assignment tonight”.</div>
+  <div id="rem-wrap"><div id="rem-list"></div></div>
+</main>
+
+<div id="toasts" aria-live="assertive"></div>
+
 <main id="v-act" hidden>
   <div class="top"><h2>Activity &amp; memory</h2><span class="sp"></span><button class="pbtn" id="refresh" type="button">Refresh</button></div>
   <div class="cols">
@@ -260,7 +315,7 @@ let hist=[], pending=[], apps=[], owner='', busy=false, view='home'; const frame
 /* ---------- navigation ---------- */
 function show(v){
   view=v; location.hash=v;
-  $('#v-home').hidden=v!=='home'; $('#v-act').hidden=v!=='activity'; $('#v-app').hidden=!apps.some(a=>a.id===v&&!a.soon);
+  $('#v-home').hidden=v!=='home'; $('#v-act').hidden=v!=='activity'; $('#v-rem').hidden=v!=='reminders'; $('#v-app').hidden=!apps.some(a=>a.id===v&&!a.soon);
   document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('on',(b.dataset.v||b.dataset.app)===v));
   const app=apps.find(a=>a.id===v);
   if(app&&!app.soon){
@@ -268,7 +323,7 @@ function show(v){
     if(!frames[v]){const f=document.createElement('iframe'); f.src=app.path; f.title=app.label; $('#frames').append(f); frames[v]=f}
     Object.entries(frames).forEach(([k,f])=>f.hidden=k!==v);
   }
-  if(v==='home') $('#in').focus(); if(v==='activity') loadActivity();
+  if(v==='home') $('#in').focus(); if(v==='activity') loadActivity(); if(v==='reminders') remSync();
 }
 document.querySelectorAll('.nav[data-v]').forEach(b=>b.onclick=()=>show(b.dataset.v));
 $('#askj').onclick=()=>show('home');
@@ -292,7 +347,7 @@ function add(role,node){const e=$('.empty'); if(e) e.remove(); const r=el('div',
 function renderEmpty(){
   const w=el('div','empty'), ring=el('span','ring'); ring.style.cssText='width:64px;height:64px'; const i=el('i','','J'); i.style.cssText='width:54px;height:54px;font-size:22px'; ring.append(i);
   w.append(ring,el('h1','','What should I do'+(owner&&owner!=='the owner'?', '+owner:'')+'?'),el('p','','I run Instagram and GitHub for you. Ask in plain words, or open an app from the sidebar.'));
-  const c=el('div','chips'); ['What did you do today?','Show my GitHub repos','Check my Instagram DMs','Post a photo on Instagram and tell me when it is live'].forEach(t=>{const b=el('button','try',t); b.type='button'; b.dataset.t=t; c.append(b)});
+  const c=el('div','chips'); ['What did you do today?','Show my GitHub repos','Check my Instagram DMs','Post a photo on Instagram and tell me when it is live','Remind me in 1 minute to stretch','How do I attach a folder?'].forEach(t=>{const b=el('button','try',t); b.type='button'; b.dataset.t=t; c.append(b)});
   w.append(c); $('#feed').append(w);
 }
 function attNode(a){
@@ -348,7 +403,9 @@ function showResult(d){
   const reply=splitImages(d.reply||'');
   if(reply.media.length) add('ai',stepCard({plugin:d.plugin||'instagram',title:'Preview',ok:true,media:reply.media}));
   if(reply.text){const r=add('ai',el('div','bubble',reply.text)); const who=d.plugin?('via '+(LABEL[d.plugin]||d.plugin)):(d.mode==='supervisor'?'via JARVIS':''); if(who) r.append(el('div','via',who)); hist.push({role:'assistant',content:reply.text})}
+  if(d.commitments&&d.commitments.length){add('ai',remCard(d.commitments)); remSync(); remAskNotify()}
   if(d.pending) add('ai',pendingCard(d.pending));
+  if(d.pointer) setTimeout(()=>ptrStart(d.pointer),350);
   if(d.suggestions&&d.suggestions.length){const w=el('div','chips'); d.suggestions.forEach(s=>{const b=el('button','try',s); b.type='button'; b.dataset.t=s; w.append(b)}); add('ai',w)}
   if((d.steps||[]).some(s=>/publish|push|link/i.test(s.tool||''))) refreshProj();
   loadStatus()}
@@ -380,7 +437,7 @@ const vEnc=new TextEncoder(), vDec=new TextDecoder();
 function vSend(topic,obj){if(!voice.room) return; try{voice.room.localParticipant.publishData(vEnc.encode(JSON.stringify(obj)),{reliable:true,topic})}catch{}}
 function vSpeak(text,filler){if(voice.on&&text) vSend(VT.speak,{text,filler:!!filler})}
 function vSpeakResult(d){
-  if(!voice.on) return;
+  if(!voice.on||d.pointer) return;   // pointer mode speaks its own steps
   const t=splitImages(d.reply||'').text||'';
   vSpeak(d.pending?((t?t+' ':'')+'I need your approval for that. Tap Approve on screen.'):t)}
 function vWaiting(on){
@@ -629,13 +686,193 @@ async function loadActivity(){
   }catch{}}
 $('#refresh').onclick=loadActivity;
 
+
+/* ---------- commitments + reminders ---------- */
+const rem={items:[],offset:0,t:0,title:document.title};
+const nowS=()=>Date.now()/1000+rem.offset;
+function fmtCd(sec){
+  const a=Math.abs(Math.round(sec)), d=Math.floor(a/86400), h=Math.floor(a%86400/3600), m=Math.floor(a%3600/60), s=a%60;
+  const body=d?d+'d '+h+'h':h?h+'h '+String(m).padStart(2,'0')+'m '+String(s).padStart(2,'0')+'s':m?m+'m '+String(s).padStart(2,'0')+'s':s+'s';
+  return sec>=1?'in '+body:sec>-1?'now':body+' overdue'}
+function cdSpan(due){const sp=el('span','cd'); sp.dataset.due=due; sp.textContent=fmtCd(due-nowS()); return sp}
+function tickCountdowns(){
+  const n=nowS();
+  document.querySelectorAll('[data-due]').forEach(e=>{const due=parseFloat(e.dataset.due); e.textContent=fmtCd(due-n);
+    const row=e.closest('.ritem'); if(row) row.classList.toggle('due',due<=n)})}
+async function remSync(){
+  try{
+    const d=await (await fetch('/api/hub/commitments?status=open&limit=200')).json();
+    rem.items=d.items||[]; rem.offset=d.now-Date.now()/1000;
+    const open=rem.items.length, b=$('#rembadge'); b.hidden=!open; b.textContent=open;
+    if(view==='reminders') renderRem();
+    remSchedule();
+  }catch{}}
+function remSchedule(){
+  clearTimeout(rem.t);
+  const waiting=rem.items.filter(i=>i.due_ts&&!i.notified);
+  if(!waiting.length) return;
+  const next=Math.min(...waiting.map(i=>i.due_ts)), ms=Math.max(1000,(next-nowS())*1000+60);
+  rem.t=setTimeout(remCheck,Math.min(ms,30000))}   // re-checks at least every 30s; fires within a second of the due time
+async function remCheck(){
+  try{const d=await (await fetch('/api/hub/reminders/due')).json(); rem.offset=d.now-Date.now()/1000; (d.items||[]).forEach(nudge)}catch{}
+  remSync()}
+function remBeep(){
+  try{const C=window.AudioContext||window.webkitAudioContext; if(!C) return; const c=new C(), t=c.currentTime;
+    [660,880].forEach((f,i)=>{const o=c.createOscillator(), g=c.createGain(); o.frequency.value=f; o.connect(g); g.connect(c.destination);
+      g.gain.setValueAtTime(.0001,t+i*.18); g.gain.exponentialRampToValueAtTime(.18,t+i*.18+.02); g.gain.exponentialRampToValueAtTime(.0001,t+i*.18+.16); o.start(t+i*.18); o.stop(t+i*.18+.17)});
+    setTimeout(()=>c.close(),700)}catch{}}
+function remSpeak(text){
+  if(voice.on){vSpeak(text); return}
+  try{if('speechSynthesis' in window&&localStorage.getItem('jarvis.speak')!=='0'){speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text))}}catch{}}
+function nudge(item){
+  remBeep(); remSpeak('Reminder: '+item.text);
+  try{if('Notification' in window&&Notification.permission==='granted') new Notification('JARVIS reminder',{body:item.text,tag:item.id,requireInteraction:true})}catch{}
+  if(document.hidden){document.title='⏰ '+item.text; const back=()=>{document.title=rem.title; document.removeEventListener('visibilitychange',back)}; document.addEventListener('visibilitychange',back)}
+  add('ai',el('div','bubble','⏰ Reminder: '+item.text));
+  const t=el('div','toast'); t.setAttribute('role','alert');
+  const acts=el('div','acts'), close=()=>t.remove();
+  const mk=(label,cls,fn)=>{const b=el('button','pbtn'+(cls?' '+cls:''),label); b.type='button'; b.onclick=async()=>{b.disabled=true; try{await fn()}catch{} close(); remSync()}; acts.append(b)};
+  mk('Done','go',()=>fetch('/api/hub/commitments/'+item.id+'/done',{method:'POST'}));
+  mk('Snooze 10 min','',()=>remPost(item.id,'snooze',{minutes:10}));
+  mk('1 hour','',()=>remPost(item.id,'snooze',{minutes:60}));
+  t.append(el('b','','Reminder · due now'),el('div','tt',item.text),acts);
+  $('#toasts').append(t)}
+const remPost=(id,what,body)=>fetch('/api/hub/commitments/'+id+'/'+what,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+function remCard(list){
+  const c=el('div','rcard'); 
+  list.forEach(it=>{const r=el('div','rr'); r.append(el('span','','⏰'),el('span','t',it.text+(it.due_ts?' · '+it.due_text:' · no time yet')));
+    if(it.due_ts) r.append(cdSpan(it.due_ts));
+    const x=el('button','x','Undo'); x.type='button'; x.onclick=async()=>{await fetch('/api/hub/commitments/'+it.id,{method:'DELETE'}); r.remove(); if(!c.children.length) c.closest('.row')?.remove(); remSync()}; r.append(x); c.append(r)});
+  return c}
+function renderRem(){
+  const box=$('#rem-list'); box.replaceChildren();
+  if(!rem.items.length){box.append(el('div','none','Nothing pending. Tell JARVIS what you’re going to do and it will hold you to it.')); return}
+  rem.items.forEach(it=>{
+    const row=el('div','ritem'+(it.due_ts&&it.due_ts<=nowS()?' due':'')), body=el('div','rbody'), when=el('div','rwhen');
+    body.append(el('div','rtext',it.text));
+    if(it.due_ts){when.append(it.due_text+' · ',cdSpan(it.due_ts))} else when.textContent='No time set';
+    body.append(when);
+    const acts=el('div','racts'), mk=(label,fn,cls)=>{const b=el('button','pbtn'+(cls?' '+cls:''),label); b.type='button'; b.onclick=async()=>{b.disabled=true; await fn(); remSync()}; acts.append(b)};
+    mk('Done',()=>fetch('/api/hub/commitments/'+it.id+'/done',{method:'POST'}),'go');
+    mk('+10 min',()=>remPost(it.id,'snooze',{minutes:10}));
+    mk('✕',()=>fetch('/api/hub/commitments/'+it.id,{method:'DELETE'}));
+    row.append(body,acts); box.append(row)});
+  tickCountdowns()}
+function remAskNotify(){const b=$('#rem-notify'); try{b.hidden=!('Notification' in window)||Notification.permission!=='default'}catch{b.hidden=true}}
+$('#rem-notify').onclick=async()=>{try{await Notification.requestPermission()}catch{} remAskNotify()};
+async function remAdd(){
+  const text=$('#rem-text').value.trim(), when=$('#rem-when').value.trim(), msg=$('#rem-msg');
+  if(!text){msg.textContent='Type what you need to do first.'; msg.className='remhelp err'; return}
+  try{const r=await fetch('/api/hub/commitments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,when:when||null})});
+    const d=await r.json(); if(!r.ok) throw new Error(d.detail||'Could not save that');
+    $('#rem-text').value=''; $('#rem-when').value=''; msg.className='remhelp';
+    msg.textContent='Saved: '+d.text+' · '+d.due_text+'.'; remAskNotify(); await remSync()
+  }catch(e){msg.textContent=e.message; msg.className='remhelp err'}}
+$('#rem-add').onclick=remAdd;
+['#rem-text','#rem-when'].forEach(q=>$(q).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(); remAdd()}}));
+setInterval(tickCountdowns,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden) remCheck()});   // a laptop that slept: catch up at once
+
+/* ---------- pointer mode: "show me how" ---------- */
+const ptr={guide:null,i:0,raf:0,el:null,card:null,ring:null,off:[],pre:null,timer:0,since:0};
+const PRE_TOGGLE={selector:'#sbtoggle',label:'the sidebar button',say:'First, open the sidebar with this arrow.',advance:'click',wait:4};
+function ptrSay(text){
+  if(voice.on){vSpeak(text); return}
+  try{if('speechSynthesis' in window&&localStorage.getItem('jarvis.speak')!=='0'){speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text))}}catch{}}
+const ptrVisible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+function ptrStop(done){
+  cancelAnimationFrame(ptr.raf); clearTimeout(ptr.timer); ptr.off.forEach(f=>f()); ptr.off=[];
+  if(ptr.ring) ptr.ring.remove(); if(ptr.card) ptr.card.remove();
+  ptr.ring=ptr.card=ptr.el=ptr.guide=ptr.pre=null; ptr.said=''; ptr.lost=false;
+  try{if(!voice.on&&'speechSynthesis' in window) speechSynthesis.cancel()}catch{}}
+function ptrStart(g){
+  if(!g||!(g.steps||[]).length) return;
+  ptrStop(); ptr.guide=g; ptr.i=0;
+  ptr.ring=el('div'); ptr.ring.id='ptr-ring'; ptr.ring.setAttribute('aria-hidden','true'); ptr.ring.hidden=true;
+  ptr.card=el('div'); ptr.card.id='ptr-card'; ptr.card.setAttribute('role','status'); ptr.card.setAttribute('aria-live','polite');
+  document.body.append(ptr.ring,ptr.card); ptrStep(true)}
+/* Which control to ring right now: the step itself, or the one that reveals it. */
+function ptrTargetFor(step){
+  const node=document.querySelector(step.selector);
+  if(node&&ptrVisible(node)) return {step,node};
+  const sbHidden=document.documentElement.classList.contains('sb-collapsed');
+  if(step.sidebar&&sbHidden){const t=document.querySelector(PRE_TOGGLE.selector); if(ptrVisible(t)) return {step:PRE_TOGGLE,node:t,pre:true}}
+  const host=node&&node.closest('main');
+  if(host&&host.hidden){
+    const map={'v-home':'.nav[data-v=home]','v-act':'.nav[data-v=activity]','v-rem':'.nav[data-v=reminders]'};
+    const sel=map[host.id], n=sel&&document.querySelector(sel);
+    if(n&&ptrVisible(n)) return {step:{selector:sel,label:'the sidebar',say:'Open the '+(n.textContent||'').replace(/\d+$/,'').trim()+' screen first.',advance:'click',wait:4},node:n,pre:true};
+    if(sbHidden){const t=document.querySelector(PRE_TOGGLE.selector); if(ptrVisible(t)) return {step:PRE_TOGGLE,node:t,pre:true}}
+  }
+  return {step,node:null}}
+function ptrStep(first){
+  const g=ptr.guide; if(!g) return;
+  cancelAnimationFrame(ptr.raf); ptr.off.forEach(f=>f()); ptr.off=[]; clearTimeout(ptr.timer);
+  if(ptr.i>=g.steps.length){ptrDone(); return}
+  const step=g.steps[ptr.i]; ptr.since=Date.now(); ptr.pre=null;
+  ptrShow(step,first);
+  // Re-resolve every 250ms: menus open, views switch, the sidebar collapses. The ring follows.
+  const loop=()=>{if(!ptr.guide) return;
+    const r=ptrTargetFor(step), cur=ptr.pre, lost=!r.node&&Date.now()-ptr.since>(r.step.wait||4)*1000;
+    if(r.node!==ptr.el||(!!r.pre!==!!cur)||lost!==!!ptr.lost){ptr.pre=r.pre?r:null; ptrShow(r.step,false,r)}
+    else ptrPlace();
+    ptr.raf=requestAnimationFrame(loop)};
+  ptr.raf=requestAnimationFrame(loop)}
+function ptrShow(step,first,resolved){
+  const r=resolved||ptrTargetFor(step), s=r.step, node=r.node, g=ptr.guide;
+  ptr.off.forEach(f=>f()); ptr.off=[]; ptr.el=node;
+  const card=ptr.card; card.replaceChildren();
+  const total=g.steps.length;
+  card.append(el('div','pstep',r.pre?'Getting there · step '+(ptr.i+1)+' of '+total:'Step '+(ptr.i+1)+' of '+total+' · '+g.title));
+  const lost=!node&&(Date.now()-ptr.since>(s.wait||4)*1000); ptr.lost=lost;
+  card.append(el('div','psay',lost?'I can’t see '+(s.label||'that control')+' on this screen right now. You can skip this step.':s.say));
+  const acts=el('div','pacts'), btn=(label,cls,fn)=>{const b=el('button',cls||'',label); b.type='button'; b.onclick=fn; acts.append(b); return b};
+  if(!r.pre&&(s.advance==='next'||s.advance==='input'||lost)) btn(ptr.i+1>=total?'Finish':'Next','go',()=>ptrAdvance());
+  btn(lost?'Skip step':'Skip','',()=>ptrAdvance());
+  acts.append(el('span','sp')); btn('Stop','',()=>ptrStop());
+  card.append(acts);
+  if(node){
+    try{node.scrollIntoView({block:'nearest',behavior:'smooth'})}catch{}
+    const advance=()=>{ if(r.pre){ptr.since=Date.now(); setTimeout(()=>ptrStep(false),260)} else setTimeout(()=>ptrAdvance(),260)};
+    if(s.advance==='click'||r.pre){
+      const h=e=>{if(node.contains(e.target)) advance()}; document.addEventListener('click',h,true); ptr.off.push(()=>document.removeEventListener('click',h,true))}
+    else if(s.advance==='input'){
+      let t=0; const h=()=>{clearTimeout(t); if((node.value||'').trim()) t=setTimeout(()=>ptrAdvance(),900)};
+      node.addEventListener('input',h); node.focus&&node.focus();
+      ptr.off.push(()=>{clearTimeout(t); node.removeEventListener('input',h)})}
+  }
+  const key=(r.pre?'pre:':'')+ptr.i+(lost?':lost':'');
+  if(ptr.said!==key){ptr.said=key; ptrSay(lost?'I can not see that control right now.':s.say)}
+  ptrPlace()}
+function ptrAdvance(){ptr.i+=1; ptr.said=''; ptrStep(false)}
+function ptrPlace(){
+  const ring=ptr.ring, card=ptr.card, node=ptr.el; if(!ring||!card) return;
+  if(!node||!ptrVisible(node)){ring.hidden=true; card.style.left='50%'; card.style.top='88px'; card.style.transform='translateX(-50%)'; return}
+  const rc=node.getBoundingClientRect(), pad=6, br=parseFloat(getComputedStyle(node).borderTopLeftRadius)||0;
+  ring.hidden=false; ring.style.left=(rc.left-pad)+'px'; ring.style.top=(rc.top-pad)+'px';
+  ring.style.width=(rc.width+pad*2)+'px'; ring.style.height=(rc.height+pad*2)+'px'; ring.style.borderRadius=Math.min(br+pad,999)+'px';
+  card.style.transform='none';
+  const ch=card.offsetHeight||120, cw=card.offsetWidth||330, vw=innerWidth, vh=innerHeight;
+  let top=rc.bottom+pad+12; if(top+ch>vh-8) top=Math.max(8,rc.top-pad-12-ch);
+  let left=Math.min(Math.max(8,rc.left+rc.width/2-cw/2),vw-cw-8);
+  if(top<rc.bottom&&top+ch>rc.top-pad&&rc.height>vh*.5){left=Math.min(Math.max(8,rc.right-cw-16),vw-cw-8); top=Math.max(8,rc.top+16)}  // a tall target: sit inside it
+  card.style.left=left+'px'; card.style.top=top+'px'}
+function ptrDone(){
+  const g=ptr.guide; cancelAnimationFrame(ptr.raf); ptr.off.forEach(f=>f()); ptr.off=[];
+  if(ptr.ring) ptr.ring.hidden=true;
+  const card=ptr.card; if(!card) return; card.replaceChildren(el('div','pstep',g.title),el('div','psay','That’s it. You’ve got it. ✓'));
+  card.style.left='50%'; card.style.top='88px'; card.style.transform='translateX(-50%)';
+  ptrSay('That is it.'); ptr.timer=setTimeout(()=>ptrStop(),2600)}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ptr.guide) ptrStop()});
+window.addEventListener('resize',()=>{if(ptr.guide) ptrPlace()});
+
 /* ---------- start ---------- */
 async function restore(){
   try{const rows=await (await fetch('/api/hub/history')).json();
     rows.forEach(r=>{if(r.role==='user'){add('me',el('div','bubble',r.content)); hist.push({role:'user',content:r.content})}
       else{(r.meta.steps||[]).forEach(s=>add('ai',stepCard(s))); const b=add('ai',el('div','bubble',r.content)); if(r.plugin) b.append(el('div','via','via '+(LABEL[r.plugin]||r.plugin))); hist.push({role:'assistant',content:r.content})}})}catch{}
   if(!$('#feed').children.length) renderEmpty()}
-(async()=>{vInit(); await loadStatus(); await restore(); await restoreProj(); const h=location.hash.slice(1); if(h&&h!=='home') show(h); setInterval(loadStatus,20000)})();
+(async()=>{vInit(); await loadStatus(); await restore(); await restoreProj(); remAskNotify(); await remSync(); remCheck(); const h=location.hash.slice(1); if(h&&h!=='home') show(h); setInterval(loadStatus,20000)})();
 </script>
 </body>
 </html>

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +30,7 @@ from instagram.app import app as insta_app
 
 from voice import launcher as voice_launcher
 
-from . import actions, chat, memory, plugins, voice_routes
+from . import actions, chat, commitments, memory, plugins, pointer, voice_routes
 
 logger = logging.getLogger("jarvis")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -43,6 +44,20 @@ class HubChat(BaseModel):
     project_path: str | None = Field(default=None, max_length=2000)
     #: The owner is speaking: the reply is read aloud, so it is kept short and plain.
     voice: bool = False
+
+
+class CommitmentIn(BaseModel):
+    text: str = Field(min_length=1, max_length=400)
+    #: A phrase ("in 10 minutes", "tomorrow at 9am", "2026-12-03 18:30:15"); optional.
+    when: str | None = Field(default=None, max_length=80)
+
+
+class CommitmentSnooze(BaseModel):
+    minutes: float = Field(default=10, gt=0, le=7 * 24 * 60)
+
+
+class CommitmentReschedule(BaseModel):
+    when: str = Field(min_length=1, max_length=80)
 
 
 class HubConfirm(BaseModel):
@@ -139,7 +154,8 @@ async def hub_status():
             "integrations": {"images": s.image_providers, "search": s.search_providers,
                              "stocks": s.stock_providers, "weather": "open-meteo",
                              "crypto": "coingecko", "currency": "open.er-api.com"},
-            "local_time": local_time, "apps": await plugins.status()}
+            "local_time": local_time, "apps": await plugins.status(),
+            "reminders": {"open": commitments.open_count(), "next_due": commitments.next_due()}}
 
 
 @api.get("/activity")
@@ -167,6 +183,82 @@ async def hub_people_delete(pid: str):
 async def hub_memory_delete(fid: str):
     memory.del_fact(fid)
     return {"ok": True}
+
+
+# --------------------------------------------------------------- commitments + reminders
+def _commitment_or_404(cid: str) -> dict:
+    item = commitments.get(cid)
+    if not item:
+        raise HTTPException(404, "No such reminder.")
+    return item
+
+
+@api.get("/commitments")
+async def commitments_list(status: str = "open", limit: int = 100):
+    """``now`` lets the page correct for a clock that differs from the server's."""
+    return {"now": time.time(), "items": commitments.list_items(status, limit)}
+
+
+@api.post("/commitments")
+async def commitments_add(body: CommitmentIn):
+    due = None
+    if body.when and body.when.strip():
+        due, _rest = commitments.parse_when(body.when)
+        if not due:
+            raise HTTPException(400, "I could not understand that time. Try “in 10 minutes”, “tonight” or “tomorrow at 9am”.")
+    item = commitments.add(body.text, due, source="manual")
+    if not item:
+        raise HTTPException(400, "Nothing saved: the text was empty or looked like a credential.")
+    return item
+
+
+@api.get("/reminders/due")
+async def reminders_due():
+    """Called by the page at the exact second something is due.  Marks them nudged once."""
+    return {"now": time.time(), "items": commitments.fire_due()}
+
+
+@api.post("/commitments/{cid}/done")
+async def commitments_done(cid: str):
+    _commitment_or_404(cid)
+    commitments.set_status(cid, "done")
+    return {"ok": True}
+
+
+@api.post("/commitments/{cid}/snooze")
+async def commitments_snooze(cid: str, body: CommitmentSnooze):
+    _commitment_or_404(cid)
+    return commitments.snooze(cid, body.minutes)
+
+
+@api.post("/commitments/{cid}/reschedule")
+async def commitments_reschedule(cid: str, body: CommitmentReschedule):
+    _commitment_or_404(cid)
+    due, _rest = commitments.parse_when(body.when)
+    if not due:
+        raise HTTPException(400, "I could not understand that time.")
+    return commitments.reschedule(cid, due)
+
+
+@api.delete("/commitments/{cid}")
+async def commitments_delete(cid: str):
+    _commitment_or_404(cid)
+    commitments.delete(cid)
+    return {"ok": True}
+
+
+# --------------------------------------------------------------- pointer mode
+@api.get("/pointer/guides")
+async def pointer_guides():
+    return pointer.catalog()
+
+
+@api.get("/pointer/guides/{guide_id}")
+async def pointer_guide(guide_id: str):
+    guide = pointer.build(guide_id)
+    if not guide:
+        raise HTTPException(404, "No such guide.")
+    return guide
 
 
 @api.get("/history")
