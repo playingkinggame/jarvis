@@ -30,7 +30,7 @@ from instagram.app import app as insta_app
 
 from voice import launcher as voice_launcher
 
-from . import actions, chat, commitments, memory, plugins, pointer, voice_routes
+from . import actions, chat, commitments, desktop, memory, plugins, pointer, voice_routes
 
 logger = logging.getLogger("jarvis")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -58,6 +58,16 @@ class CommitmentSnooze(BaseModel):
 
 class CommitmentReschedule(BaseModel):
     when: str = Field(min_length=1, max_length=80)
+
+
+class DesktopPointerStart(BaseModel):
+    task: str = Field(min_length=3, max_length=300)
+    #: The owner said yes to screenshots going to Gemini (the chat card sends this).
+    consent: bool = False
+
+
+class DesktopPointerConsent(BaseModel):
+    always: bool
 
 
 class HubConfirm(BaseModel):
@@ -248,6 +258,55 @@ async def commitments_delete(cid: str):
 
 
 # --------------------------------------------------------------- pointer mode
+# --------------------------------------------------------------- desktop pointer (other programs)
+def _require_ui(request: Request) -> None:
+    """Only the JARVIS page sets this header.  A web page open in another tab cannot: a custom header forces a
+    cross-origin preflight, which this server never approves.  Screenshots must not be triggerable from there."""
+    if request.headers.get("x-jarvis-ui") != "1":
+        raise HTTPException(403, "Only the JARVIS window can start the screen pointer.")
+
+
+@api.post("/desktop-pointer/start")
+async def desktop_pointer_start(body: DesktopPointerStart, request: Request):
+    _require_ui(request)
+    if not body.consent and not desktop.always_allowed():
+        raise HTTPException(400, "I need your permission before I look at your screen.")
+    ok, reason = desktop.availability()
+    if not ok:
+        raise HTTPException(503, reason)
+    try:
+        return desktop.start(body.task)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@api.get("/desktop-pointer/consent")
+async def desktop_pointer_consent():
+    return {"always": desktop.always_allowed()}
+
+
+@api.post("/desktop-pointer/consent")
+async def desktop_pointer_set_consent(body: DesktopPointerConsent, request: Request):
+    """Save or withdraw "Always allow" on this computer (so voice requests from any window just start)."""
+    _require_ui(request)
+    try:
+        return {"always": desktop.set_always_allowed(body.always)}
+    except RuntimeError as exc:
+        raise HTTPException(500, str(exc)) from exc
+
+
+@api.get("/desktop-pointer/status")
+async def desktop_pointer_status():
+    return desktop.status()
+
+
+@api.post("/desktop-pointer/stop")
+async def desktop_pointer_stop(request: Request):
+    _require_ui(request)
+    desktop.stop()
+    return desktop.status()
+
+
 @api.get("/pointer/guides")
 async def pointer_guides():
     return pointer.catalog()
@@ -296,6 +355,7 @@ async def lifespan(_app: FastAPI):
         try:
             yield
         finally:
+            desktop.stop()
             voice_launcher.stop_worker()
 
 

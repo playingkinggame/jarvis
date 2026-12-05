@@ -16,7 +16,7 @@ from backend.llm import history as llm_history
 from backend.llm import router
 from backend.llm.router import complete
 
-from . import actions, commitments, media, memory, plugins, pointer
+from . import actions, commitments, desktop, media, memory, plugins, pointer
 
 SESSIONS: dict[str, dict] = {}
 #: Hard cap per hub message: each extra call spends Groq's per-minute budget.
@@ -469,6 +469,25 @@ async def hub_chat(
     plain = _ATTACH.sub("", text).strip()
 
     guide_id = pointer.match(plain)
+    kind = desktop.classify(plain)
+    # "...in Chrome" is about the owner's real screen; JARVIS's own buttons keep the free in-page ring.
+    if kind == "app" or (kind == "screen" and not guide_id):
+        ok, reason = desktop.availability()
+        if ok or "GEMINI_API_KEY" in reason or "Pillow" in reason:   # a missing key is worth saying; another OS just gets the written answer
+            SESSIONS.setdefault(sid, {})
+            task = desktop.clean_task(plain)
+            reply, offer = (desktop.ask_text(), {"task": task}) if ok else (reason, None)
+            if ok and desktop.always_allowed():
+                # "Always allow" is saved on this computer, so a spoken request from any window just starts.
+                try:
+                    desktop.start(task)
+                    reply, offer = desktop.started_text(voice), {"task": task, "started": True}
+                except (ValueError, RuntimeError) as exc:
+                    reply, offer = str(exc), None
+            return {"session_id": sid, "mode": "desktop_pointer", "plugin": None, "reply": reply,
+                    "provider": None, "steps": [], "pending": None, "suggestions": [],
+                    **({"desktop_pointer": offer} if offer else {})}
+
     if guide_id:
         SESSIONS.setdefault(sid, {})
         return {"session_id": sid, "mode": "pointer", "plugin": None, "reply": pointer.intro(guide_id), "provider": None,
