@@ -195,6 +195,10 @@ html.sb-collapsed body{grid-template-columns:minmax(0,1fr);padding-left:44px}
 #ptr-card button:hover{border-color:var(--plum)}
 #ptr-card button.go{background:var(--plum);color:#fff;border-color:var(--plum)}
 @media (prefers-reduced-motion:reduce){#ptr-ring{animation:none;transition:none}}
+
+.dpcard .note{font-size:13px;color:var(--mute)}
+.dpcard .rr{flex-wrap:wrap}
+.dpstat .live{font-weight:600}
 </style>
 </head>
 <body>
@@ -347,7 +351,7 @@ function add(role,node){const e=$('.empty'); if(e) e.remove(); const r=el('div',
 function renderEmpty(){
   const w=el('div','empty'), ring=el('span','ring'); ring.style.cssText='width:64px;height:64px'; const i=el('i','','J'); i.style.cssText='width:54px;height:54px;font-size:22px'; ring.append(i);
   w.append(ring,el('h1','','What should I do'+(owner&&owner!=='the owner'?', '+owner:'')+'?'),el('p','','I run Instagram and GitHub for you. Ask in plain words, or open an app from the sidebar.'));
-  const c=el('div','chips'); ['What did you do today?','Show my GitHub repos','Check my Instagram DMs','Post a photo on Instagram and tell me when it is live','Remind me in 1 minute to stretch','How do I attach a folder?'].forEach(t=>{const b=el('button','try',t); b.type='button'; b.dataset.t=t; c.append(b)});
+  const c=el('div','chips'); ['What did you do today?','Show my GitHub repos','Check my Instagram DMs','Post a photo on Instagram and tell me when it is live','Remind me in 1 minute to stretch','How do I attach a folder?','How do I open a new tab in Chrome?'].forEach(t=>{const b=el('button','try',t); b.type='button'; b.dataset.t=t; c.append(b)});
   w.append(c); $('#feed').append(w);
 }
 function attNode(a){
@@ -406,6 +410,7 @@ function showResult(d){
   if(d.commitments&&d.commitments.length){add('ai',remCard(d.commitments)); remSync(); remAskNotify()}
   if(d.pending) add('ai',pendingCard(d.pending));
   if(d.pointer) setTimeout(()=>ptrStart(d.pointer),350);
+  if(d.desktop_pointer) dpOffer(d.desktop_pointer);
   if(d.suggestions&&d.suggestions.length){const w=el('div','chips'); d.suggestions.forEach(s=>{const b=el('button','try',s); b.type='button'; b.dataset.t=s; w.append(b)}); add('ai',w)}
   if((d.steps||[]).some(s=>/publish|push|link/i.test(s.tool||''))) refreshProj();
   loadStatus()}
@@ -865,6 +870,48 @@ function ptrDone(){
   ptrSay('That is it.'); ptr.timer=setTimeout(()=>ptrStop(),2600)}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ptr.guide) ptrStop()});
 window.addEventListener('resize',()=>{if(ptr.guide) ptrPlace()});
+
+
+/* ---------- desktop pointer: ring things in OTHER programs (asks first) ---------- */
+const DP_KEY='jarvis.dp.allow', dp={poll:0};
+const DP_HDR={'Content-Type':'application/json','X-Jarvis-UI':'1'};
+/* "Always allow" lives on the server (data/desktop-pointer-consent.json), so a spoken request made from any other
+   window starts by itself; the browser copy below only carries an older choice over once. */
+async function dpSaveAlways(on){
+  try{const r=await fetch('/api/hub/desktop-pointer/consent',{method:'POST',headers:DP_HDR,body:JSON.stringify({always:on})});
+    if(!r.ok) return false; if(on) localStorage.setItem(DP_KEY,'1'); else localStorage.removeItem(DP_KEY); return on}
+  catch{return false}}
+async function dpOffer(o){
+  if(!o||!o.task) return;
+  if(o.started){dpStart(o.task,{started:true,always:true}); return}          // the server already started it (Always allow)
+  if(localStorage.getItem(DP_KEY)==='1'&&await dpSaveAlways(true)){dpStart(o.task,{always:true}); return}   // older browser-only choice
+  const c=el('div','rcard dpcard'), r=el('div','rr');
+  const mk=(label,cls,fn)=>{const b=el('button','pbtn'+(cls?' '+cls:''),label); b.type='button'; b.onclick=()=>{c.closest('.row').remove(); fn()}; r.append(b)};
+  mk('Allow this time','go',()=>dpStart(o.task));
+  mk('Always allow','',async()=>{const ok=await dpSaveAlways(true); dpStart(o.task,{always:ok})});
+  mk('Not now','',()=>{});
+  c.append(el('div','note','Screenshots of your main screen go to Gemini for each step, are never saved, and I never click for you. "Always allow" also covers voice requests from any window.'),r);
+  add('ai',c)}
+async function dpStart(task,opt={}){
+  clearInterval(dp.poll);
+  const box=el('div','rcard dpstat'), line=el('div','live',opt.started?'Looking at your screen…':'Starting…'), row=el('div','rr');
+  const stop=el('button','pbtn','Stop'); stop.type='button';
+  stop.onclick=async()=>{try{await fetch('/api/hub/desktop-pointer/stop',{method:'POST',headers:DP_HDR})}catch{} };
+  row.append(stop);
+  if(opt.always){const ask=el('button','pbtn','Ask me each time'); ask.type='button'; ask.onclick=async()=>{await dpSaveAlways(false); ask.remove()}; row.append(ask)}
+  box.append(line,el('div','note','Click each ring I draw on your screen. Press Esc to stop.'),row); add('ai',box);
+  if(!opt.started){
+    try{
+      const r=await fetch('/api/hub/desktop-pointer/start',{method:'POST',headers:DP_HDR,body:JSON.stringify({task,consent:true})});
+      const d=await r.json(); if(!r.ok) throw new Error(d.detail||'Could not start the screen pointer.');
+    }catch(e){line.textContent=e.message; stop.remove(); return}
+  }
+  const label=s=>({starting:'Starting…',looking:'Looking at your screen…',pointing:s.say?'Pointing: '+s.say:'Pointing…',done:'Done ✓',
+    cannot:s.say||'I could not find that on your screen.',timeout:'Timed out waiting for you. Ask me again.',stopped:'Stopped.',
+    max_steps:'That is as far as I go in one go. Ask me again to continue.',error:s.message||'Something went wrong.',finished:s.message==='done'?'Done ✓':'Finished.'}[s.state]||s.state);
+  dp.poll=setInterval(async()=>{
+    try{const s=await (await fetch('/api/hub/desktop-pointer/status')).json(); line.textContent=label(s);
+      if(!s.running){clearInterval(dp.poll); stop.remove(); if(s.state==='error'&&s.message) line.textContent=s.message}}catch{}},1000)}
 
 /* ---------- start ---------- */
 async function restore(){
