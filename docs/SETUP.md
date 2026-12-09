@@ -53,6 +53,10 @@ are treated as unset, so copying the example file is safe.
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `GROQ_API_KEY` | Primary LLM key | empty |
+| `NVIDIA_API_KEY` | Third provider, free NVIDIA NIM key (https://build.nvidia.com) | empty (skipped) |
+| `NVIDIA_MODEL` | NVIDIA model id | `openai/gpt-oss-20b` |
+| `OLLAMA_MODEL` | Local last-resort model, e.g. `qwen3:4b` (text only) | empty (skipped) |
+| `OLLAMA_HOST` / `OLLAMA_NUM_CTX` / `OLLAMA_TIMEOUT_SECONDS` | Ollama address, context window, wait time | `http://127.0.0.1:11434` / `8192` / `90` |
 | `GROQ_MODEL` | Groq model | `openai/gpt-oss-120b` |
 | `GEMINI_API_KEY` | Fallback LLM key | empty |
 | `GEMINI_MODEL` | Gemini model | `gemini-3.8-flash` |

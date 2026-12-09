@@ -32,7 +32,7 @@ relevant, project structure, testing when relevant, and license. No secrets, no 
 
 def _has_llm() -> bool:
     settings = get_settings()
-    return bool(settings.groq_api_key or settings.gemini_api_key)
+    return settings.llm_configured
 
 
 def _install_section(scan: ProjectScan) -> list[str]:
