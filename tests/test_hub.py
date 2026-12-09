@@ -165,7 +165,7 @@ def test_chat_requires_a_final_user_message(client):
 
 
 def test_chat_without_llm_keys_returns_503_not_a_crash(client):
-    r = client.post("/api/hub/chat", json={"messages": [{"role": "user", "content": "hello there"}]})
+    r = client.post("/api/hub/chat", json={"messages": [{"role": "user", "content": "explain what a python decorator is"}]})
     assert r.status_code == 503
 
 
