@@ -99,7 +99,7 @@ async def test_hub_sends_at_most_ten_short_tools(monkeypatch):
         return LLMResult(content="hello", provider="fake", model="m", tool_calls=[])
 
     monkeypatch.setattr(hub_chat, "complete", fake_complete)
-    result = await hub_chat.hub_chat([{"role": "user", "content": "hello there"}], session_id="tools-hub")
+    result = await hub_chat.hub_chat([{"role": "user", "content": "explain what a python decorator is"}], session_id="tools-hub")
 
     assert result["reply"] == "hello"
     assert len(seen) == 1
@@ -141,7 +141,7 @@ async def test_hub_caps_llm_calls_and_summarises_the_ledger(monkeypatch):
         )
 
     monkeypatch.setattr(hub_chat, "complete", fake_complete)
-    result = await hub_chat.hub_chat([{"role": "user", "content": "hello there"}], session_id="cap-hub")
+    result = await hub_chat.hub_chat([{"role": "user", "content": "explain what a python decorator is"}], session_id="cap-hub")
 
     assert len(calls) == hub_chat.MAX_STEPS == 4
     assert result["reply"].startswith("Done:")
@@ -173,7 +173,7 @@ def test_hub_relays_app_reply_without_a_second_llm_call(monkeypatch):
 
     with TestClient(hub_app) as client:
         response = client.post("/api/hub/chat", json={
-            "messages": [{"role": "user", "content": "hello there"}]})
+            "messages": [{"role": "user", "content": "explain what a python decorator is"}]})
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -209,7 +209,7 @@ def test_hub_returns_200_with_ledger_summary_after_final_llm_failure(monkeypatch
 
     with TestClient(hub_app) as client:
         response = client.post("/api/hub/chat", json={
-            "messages": [{"role": "user", "content": "hello there"}]})
+            "messages": [{"role": "user", "content": "explain what a python decorator is"}]})
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -273,7 +273,7 @@ def test_hub_returns_one_friendly_sentence_when_nothing_ran(monkeypatch):
 
     with TestClient(hub_app) as client:
         response = client.post("/api/hub/chat", json={
-            "messages": [{"role": "user", "content": "hello there"}]})
+            "messages": [{"role": "user", "content": "explain what a python decorator is"}]})
 
     assert response.status_code == 200, response.text
     body = response.json()

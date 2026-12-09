@@ -16,7 +16,7 @@ from backend.llm import history as llm_history
 from backend.llm import router
 from backend.llm.router import complete
 
-from . import actions, commitments, desktop, media, memory, plugins, pointer
+from . import actions, commitments, desktop, media, memory, plugins, pointer, smalltalk
 
 SESSIONS: dict[str, dict] = {}
 #: Hard cap per hub message: each extra call spends Groq's per-minute budget.
@@ -467,6 +467,12 @@ async def hub_chat(
     sid = (session_id or uuid4().hex).strip()
     text = _clean(messages)[-1]["content"]
     plain = _ATTACH.sub("", text).strip()
+
+    quick = smalltalk.reply(plain, get_settings().owner_label)
+    if quick:   # "hi" / "thanks": answered on the spot, no model, no tools, no app agent
+        SESSIONS.setdefault(sid, {})
+        return {"session_id": sid, "mode": "smalltalk", "plugin": None, "reply": quick, "provider": None,
+                "steps": [], "pending": None, "suggestions": []}
 
     guide_id = pointer.match(plain)
     kind = desktop.classify(plain)
