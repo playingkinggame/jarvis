@@ -1,7 +1,8 @@
-"""Provider router: Groq first, Gemini as the automatic fallback.
+"""Provider router: Groq first, then NVIDIA, Gemini and (last) a local Ollama model.
 
-The router never substitutes a different model: it uses ``GROQ_MODEL`` and
-``GEMINI_MODEL`` exactly as configured.  A failed primary attempt (rate limit,
+Order is Groq -> NVIDIA NIM -> Gemini -> Ollama; a provider without a key (Ollama: without
+``OLLAMA_MODEL``) is simply left out.  The router never substitutes a different model: it uses
+``GROQ_MODEL``, ``NVIDIA_MODEL``, ``GEMINI_MODEL`` and ``OLLAMA_MODEL`` exactly as configured.  A failed primary attempt (rate limit,
 timeout, 5xx, empty completion or unusable tool call) is logged and retried on
 the fallback provider.
 
@@ -32,10 +33,11 @@ from backend import observability
 from backend.config import (
     GEMINI_REQUEST_TIMEOUT_SECONDS,
     GROQ_REQUEST_TIMEOUT_SECONDS,
+    NVIDIA_REQUEST_TIMEOUT_SECONDS,
     get_settings,
 )
 from backend.llm import LLMError, LLMNotConfigured, LLMResult, MissingToolError, ProviderError
-from backend.llm import gemini_client, groq_client, history
+from backend.llm import gemini_client, groq_client, history, nvidia_client, ollama_client
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,12 @@ STICKY_SECONDS = 120.0
 FORCE_WAIT_CEILING = 4.0
 #: Deterministic provider errors: retrying another model of the same vendor is useless.
 DETERMINISTIC_STATUS = frozenset({400, 401, 403, 404, 422})
+#: Providers that are skipped for a while after a failure even when they have no sibling model.
+_SOLO_BENCH = frozenset({"nvidia", "ollama"})
+#: A key or model problem will fail the same way next time, so the provider is benched even when not "retryable".
+_CONFIG_FAILURE_STATUS = frozenset({401, 403, 404})
+#: Per-request timeout by provider (local Ollama may need to load the model first; it reads its own setting).
+_TIMEOUTS = {"groq": GROQ_REQUEST_TIMEOUT_SECONDS, "nvidia": NVIDIA_REQUEST_TIMEOUT_SECONDS}
 
 
 @dataclass
@@ -132,8 +140,15 @@ def _attempts() -> list[tuple[str, str, str, ProviderCall]]:
     settings = get_settings()
     groq: list[tuple[str, str, str, ProviderCall]] = []
     gemini: list[tuple[str, str, str, ProviderCall]] = []
+    nvidia: list[tuple[str, str, str, ProviderCall]] = []
+    ollama: list[tuple[str, str, str, ProviderCall]] = []
     if settings.groq_api_key:
         groq.append(("groq", settings.groq_model, settings.groq_api_key, groq_client.chat))
+    if getattr(settings, "nvidia_api_key", ""):
+        nvidia.append(("nvidia", settings.nvidia_model, settings.nvidia_api_key, nvidia_client.chat))
+    if getattr(settings, "ollama_model", ""):
+        # Local and keyless: always the very last resort, so it only runs when every cloud provider has failed.
+        ollama.append(("ollama", settings.ollama_model, "", ollama_client.chat))
     if settings.gemini_api_key:
         gemini.append(("gemini", settings.gemini_model, settings.gemini_api_key, gemini_client.chat))
         backup = (settings.gemini_fallback_model or "").strip()
@@ -141,8 +156,8 @@ def _attempts() -> list[tuple[str, str, str, ProviderCall]]:
             gemini.append(("gemini", backup, settings.gemini_api_key, gemini_client.chat))
     primary = getattr(settings, "llm_primary", None) or "groq"
     if str(primary).strip().lower() == "gemini":
-        return gemini + groq
-    return groq + gemini
+        return gemini + groq + nvidia + ollama
+    return groq + nvidia + gemini + ollama
 
 
 def _describe_failure(error: LLMError) -> str:
@@ -221,11 +236,12 @@ def _skip_reason(provider: str, model: str, estimate: int, turn: str | None) -> 
     because a later budget/cooldown skip would then leave no provider at all.
     """
     sticky = _sticky_provider(turn)
-    if provider == "groq" and sticky == "gemini":
-        return "sticky gemini"
+    if provider == "groq" and sticky and sticky != "groq":
+        return f"sticky {sticky}"      # this turn already moved on: do not spend Groq tokens again
     if provider != "groq":
         benched = _model_bench_remaining(provider, model)
-        if benched > 0 and _healthy_sibling_exists(provider, model):
+        # NVIDIA and Ollama can always be benched: other providers (and the force round) still exist.
+        if benched > 0 and (provider in _SOLO_BENCH or _healthy_sibling_exists(provider, model)):
             return f"benched {benched:.0f}s"
         return ""
     remaining = _cooldown_seconds()
@@ -258,10 +274,10 @@ def _budget_wait(estimate: int) -> float:
 def _ordered_attempts(
     attempts: list[tuple[str, str, str, ProviderCall]], sticky: str
 ) -> list[tuple[str, str, str, ProviderCall]]:
-    """Put Gemini first when this turn already switched to it; otherwise keep order."""
-    if sticky == "gemini":
-        return [item for item in attempts if item[0] == "gemini"] + [
-            item for item in attempts if item[0] != "gemini"
+    """Put the provider this turn already switched to (Gemini, NVIDIA, Ollama) first; otherwise keep order."""
+    if sticky and sticky != "groq":
+        return [item for item in attempts if item[0] == sticky] + [
+            item for item in attempts if item[0] != sticky
         ]
     return list(attempts)
 
@@ -353,7 +369,7 @@ async def complete(
     turn: str | None = None,
     json_mode: bool = False,
 ) -> LLMResult:
-    """Run a completion with automatic Groq -> Gemini fallback.
+    """Run a completion with automatic Groq -> NVIDIA -> Gemini -> local Ollama fallback.
 
     Args:
         messages: OpenAI wire-format conversation, including tool results.
@@ -378,7 +394,8 @@ async def complete(
     attempts = _attempts()
     if not attempts:
         raise LLMNotConfigured(
-            "No LLM provider is configured. Set GROQ_API_KEY and/or GEMINI_API_KEY in .env."
+            "No LLM provider is configured. Set GROQ_API_KEY, NVIDIA_API_KEY and/or GEMINI_API_KEY "
+            "(or OLLAMA_MODEL for a local model) in .env."
         )
 
     settings = get_settings()
@@ -471,7 +488,7 @@ async def complete(
                     model=model,
                     api_key=api_key,
                     temperature=temperature,
-                    timeout=GROQ_REQUEST_TIMEOUT_SECONDS if provider == "groq" else GEMINI_REQUEST_TIMEOUT_SECONDS,
+                    timeout=_timeout_for(provider),
                     **extra,
                 )
             except LLMError as exc:
@@ -533,6 +550,10 @@ async def complete(
                     if not retryable:
                         # Same request, same model: the sibling would fail the same way.
                         gemini_stopped = True
+                elif provider in _SOLO_BENCH:
+                    _clear_sticky(turn)
+                    if retryable or getattr(exc, "status_code", None) in _CONFIG_FAILURE_STATUS:
+                        _bench_model(provider, model)
                 microseconds = time.perf_counter() - started
                 _log_attempt(
                     provider,
@@ -602,6 +623,13 @@ async def complete(
     raise LLMError("All LLM providers failed: " + "; ".join(detail))
 
 
+def _timeout_for(provider: str) -> float | None:
+    """Seconds to wait for one provider; ``None`` lets the Ollama client use its own (longer) setting."""
+    if provider == "ollama":
+        return None
+    return _TIMEOUTS.get(provider, GEMINI_REQUEST_TIMEOUT_SECONDS)
+
+
 def _set_cooldown(delay: float | None) -> None:
     """Park Groq until its retry hint (or a sane default) has passed."""
     global _groq_cooldown_until
@@ -617,7 +645,7 @@ def _set_cooldown(delay: float | None) -> None:
 def friendly_failure(error: BaseException, *, retry_in: int | None = None) -> str:
     """One short sentence for the owner; raw provider text stays in the log."""
     if isinstance(error, LLMNotConfigured):
-        return "No AI provider is configured. Add GROQ_API_KEY or GEMINI_API_KEY to .env."
+        return "No AI provider is configured. Add GROQ_API_KEY, NVIDIA_API_KEY or GEMINI_API_KEY to .env."
     wait = f" Try again in about {retry_in}s." if retry_in else " Try again in a moment."
     return "The AI providers are busy right now." + wait
 

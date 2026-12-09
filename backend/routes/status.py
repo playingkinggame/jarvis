@@ -46,6 +46,16 @@ def _provider_list() -> list[ProviderStatus]:
             configured=settings.provider_ready("gemini"),
             active=state.active_provider == "gemini",
         ),
+        *(
+            ProviderStatus(
+                name=name,
+                model=getattr(settings, f"{name}_model"),
+                configured=True,
+                active=state.active_provider == name,
+            )
+            for name in ("nvidia", "ollama")
+            if settings.provider_ready(name)
+        ),
     ]
 
 

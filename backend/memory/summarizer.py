@@ -68,7 +68,7 @@ def _fallback_summary(period: str, key: str, actions: list[dict[str, Any]]) -> s
 
 async def _llm_summary(period: str, key: str, actions: list[dict[str, Any]], fallback: str) -> str:
     settings = get_settings()
-    if not settings.groq_api_key and not settings.gemini_api_key:
+    if not settings.llm_configured:
         return fallback
     lines = [
         f"- {item['created_at']}: {item['tool_name']} on {item.get('repo') or 'no repo'}; "

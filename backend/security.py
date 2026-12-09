@@ -55,6 +55,7 @@ def _known_secret_values() -> tuple[str, ...]:
         settings.github_token,
         settings.groq_api_key,
         settings.gemini_api_key,
+        getattr(settings, "nvidia_api_key", ""),
         settings.webhook_secret,
     )
     return tuple(value for value in candidates if value and len(value) >= 8)

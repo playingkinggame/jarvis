@@ -171,7 +171,7 @@ async def generate_metadata(scan: ProjectScan, *, use_llm: bool = True) -> RepoM
         license_name=LICENSE_CHOICES.get(license_key) if license_key else None,
         suggested_by="rules",
     )
-    if not use_llm or not (settings.groq_api_key or settings.gemini_api_key):
+    if not use_llm or not settings.llm_configured:
         return base
 
     try:
