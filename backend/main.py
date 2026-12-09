@@ -91,10 +91,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     if not ENV_PATH.exists():
         logger.warning(".env not found - copy .env.example to .env and add your keys")
-    if not settings.groq_api_key and not settings.gemini_api_key:
+    if not settings.llm_configured:
         logger.warning(
-            "No LLM API key configured; chat will return 503 until GROQ_API_KEY "
-            "or GEMINI_API_KEY is set"
+            "No LLM API key configured; chat will return 503 until GROQ_API_KEY, "
+            "NVIDIA_API_KEY or GEMINI_API_KEY is set (or OLLAMA_MODEL for a local model)"
         )
     if not settings.github_configured:
         logger.warning("GITHUB_TOKEN is not set; GitHub tools will be unavailable")

@@ -42,7 +42,7 @@ def initialize_test_environment():
 def isolate_external_clients(monkeypatch):
     """Force offline settings and reset the shared GitHub client per test."""
     settings = config.get_settings()
-    for attribute in ("github_token", "groq_api_key", "gemini_api_key"):
+    for attribute in ("github_token", "groq_api_key", "gemini_api_key", "nvidia_api_key", "ollama_model"):
         monkeypatch.setattr(settings, attribute, "", raising=False)
 
     # The suite never needs the network: inspect_project may request a fetch

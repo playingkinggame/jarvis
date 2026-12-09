@@ -160,7 +160,7 @@ async def hub_status():
     except Exception:
         local_time = None
     return {"dry_run": s.dry_run, "owner": s.owner_label, "active_provider": state.active_provider,
-            "providers": [{"name": n, "ready": s.provider_ready(n)} for n in ("groq", "gemini")],
+            "providers": [{"name": n, "ready": s.provider_ready(n)} for n in ("groq", "nvidia", "gemini", "ollama")],
             "integrations": {"images": s.image_providers, "search": s.search_providers,
                              "stocks": s.stock_providers, "weather": "open-meteo",
                              "crypto": "coingecko", "currency": "open.er-api.com"},

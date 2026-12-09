@@ -35,6 +35,8 @@ ENV_PATH = ROOT_DIR / ".env"
 
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_NVIDIA_MODEL = "openai/gpt-oss-20b"
+DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 
 #: Paths never scanned or staged by the publish pipeline.  A pattern without a
@@ -68,6 +70,7 @@ LLM_REQUEST_TIMEOUT_SECONDS = 60.0
 #: this is treated as a failure and the next model answers instead.
 GROQ_REQUEST_TIMEOUT_SECONDS = 25.0
 GEMINI_REQUEST_TIMEOUT_SECONDS = 20.0
+NVIDIA_REQUEST_TIMEOUT_SECONDS = 25.0
 GEMINI_CONNECT_TIMEOUT_SECONDS = 5.0
 GITHUB_REQUEST_TIMEOUT_SECONDS = 30.0
 
@@ -210,6 +213,18 @@ class Settings(BaseModel):
     #: Second Gemini model tried when the primary Gemini model is overloaded.
     #: Set GEMINI_FALLBACK_MODEL to an empty value to disable it.
     gemini_fallback_model: str = DEFAULT_GEMINI_FALLBACK_MODEL
+    #: NVIDIA NIM (free, OpenAI-compatible, ~10k requests/day per model): the third chat provider.
+    #: Create a key at https://build.nvidia.com.  Empty key = not used.
+    nvidia_api_key: str = ""
+    nvidia_model: str = DEFAULT_NVIDIA_MODEL
+    #: Local Ollama: the last-resort chat provider.  Empty model = not used (set OLLAMA_MODEL=qwen3:4b).
+    #: Text only: screenshots for the desktop pointer always go to Gemini.
+    ollama_model: str = ""
+    ollama_host: str = DEFAULT_OLLAMA_HOST
+    #: Context window asked of Ollama (its own default of 4096 would cut JARVIS's long prompt).
+    ollama_num_ctx: int = Field(default=8192, ge=2048, le=131072)
+    #: A cold local model has to load into VRAM first, so give it longer than a cloud call.
+    ollama_timeout_seconds: float = Field(default=90.0, ge=10.0, le=600.0)
     #: Preferred provider for a fresh turn: ``groq`` (default) or ``gemini``.
     llm_primary: str = "groq"
     #: Groq's tokens-per-minute budget; the router skips Groq before a request
@@ -323,8 +338,19 @@ class Settings(BaseModel):
 
 
     def provider_ready(self, provider: str) -> bool:
-        """Return True when the named LLM provider has an API key."""
-        return bool(self.groq_api_key if provider == "groq" else self.gemini_api_key)
+        """Return True when the named LLM provider has an API key (Ollama: a model name)."""
+        if provider == "groq":
+            return bool(self.groq_api_key)
+        if provider == "nvidia":
+            return bool(self.nvidia_api_key)
+        if provider == "ollama":
+            return bool(self.ollama_model)
+        return bool(self.gemini_api_key)
+
+    @property
+    def llm_configured(self) -> bool:
+        """True when at least one chat provider (Groq, NVIDIA, Gemini or local Ollama) is usable."""
+        return any(self.provider_ready(name) for name in ("groq", "nvidia", "gemini", "ollama"))
 
     @property
     def owner_label(self) -> str:
@@ -343,6 +369,12 @@ def get_settings() -> Settings:
         gemini_fallback_model=_env_optional_str(
             "GEMINI_FALLBACK_MODEL", DEFAULT_GEMINI_FALLBACK_MODEL
         ),
+        nvidia_api_key=_env_secret("NVIDIA_API_KEY"),
+        nvidia_model=_env_str("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL) or DEFAULT_NVIDIA_MODEL,
+        ollama_model=_env_optional_str("OLLAMA_MODEL", ""),
+        ollama_host=(_env_str("OLLAMA_HOST", DEFAULT_OLLAMA_HOST) or DEFAULT_OLLAMA_HOST).rstrip("/"),
+        ollama_num_ctx=_env_int("OLLAMA_NUM_CTX", 8192, 2048, 131072),
+        ollama_timeout_seconds=float(_env_int("OLLAMA_TIMEOUT_SECONDS", 90, 10, 600)),
         llm_primary=(_env_str("LLM_PRIMARY", "groq") or "groq").lower(),
         groq_tpm_limit=_env_int("GROQ_TPM_LIMIT", 8000, 100, 2_000_000),
         gemini_use_dummy_signature=_env_bool("GEMINI_USE_DUMMY_SIGNATURE", False),
